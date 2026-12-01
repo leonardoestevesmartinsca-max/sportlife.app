@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0A0A0A" />
+    <meta name="description" content="SportLife — registre suas atividades e acompanhe sua evolução esportiva." />
+    <title>SportLife | Seu treino. Sua evolução.</title>
+    <link rel="icon" href="/assets/logo.svg" type="image/svg+xml" sizes="any" />
+    <link rel="icon" href="/assets/favicon-16.png" type="image/png" sizes="16x16" />
+    <link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/assets/favicon-48.png" type="image/png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/assets/app-icon-180.png" sizes="180x180" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <style>
+      html{background:#0A0A0A}body{margin:0}
+      .app-startup{min-height:100vh;min-height:100dvh;background:#0A0A0A;color:#FFFFFF;font:500 1rem system-ui,sans-serif}
+      .app-startup header{padding:calc(1rem + env(safe-area-inset-top,0px)) max(1rem,env(safe-area-inset-right,0px)) 1rem max(1rem,env(safe-area-inset-left,0px));border-bottom:1px solid #2B2B2B;background:#121212}
+      .app-startup header img{display:block;height:auto}
+      .app-startup-body{display:grid;gap:14px;max-width:1060px;margin:auto;padding:1rem max(1rem,env(safe-area-inset-right,0px)) max(1rem,env(safe-area-inset-bottom,0px)) max(1rem,env(safe-area-inset-left,0px))}
+      .app-startup-shape{display:block;border-radius:8px;background:#212121 linear-gradient(110deg,transparent 35%,#353535 50%,transparent 65%) 140% center/240% 100%;animation:app-startup-shimmer 1.7s ease-in-out .12s infinite}
+      .app-startup-title{width:min(45%,14rem);height:30px}
+      .app-startup-hero{height:clamp(8.5rem,24vw,13rem);border-radius:14px}
+      .app-startup-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+      .app-startup-grid span{height:90px;border-radius:12px}
+      .app-startup-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+      @keyframes app-startup-shimmer{to{background-position:-140% center}}
+      @media(max-width:480px){.app-startup-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.app-startup-grid span:last-child{display:none}}
+      @media(prefers-reduced-motion:reduce){.app-startup-shape{animation:none;background-image:none}}
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="app-startup" role="status">
+        <span class="app-startup-status">Carregando SportLife…</span>
+        <div aria-hidden="true">
+          <header><img src="/src/assets/brand-horizontal.svg?inline" width="144" height="28" alt=""></header>
+          <div class="app-startup-body">
+            <span class="app-startup-shape app-startup-title"></span>
+            <span class="app-startup-shape app-startup-hero"></span>
+            <div class="app-startup-grid">
+              <span class="app-startup-shape"></span><span class="app-startup-shape"></span><span class="app-startup-shape"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <noscript><style>.app-startup{display:none}</style><p>Ative o JavaScript para abrir o SportLife.</p></noscript>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
