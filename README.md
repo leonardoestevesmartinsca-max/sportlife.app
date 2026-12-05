@@ -25,6 +25,14 @@ npm run api
 
 Abra `http://localhost:8788/login`. As migrações rodam no primeiro provisionamento do volume. Para dados existentes, consulte o guia do Admin antes de aplicar a migração 007, que requer recadastro da equipe. A área de conta registra treinos com GPS, treinos manuais e hidratação no servidor. A versão publicada em Sites contém a demonstração estática. [Migração de administradores](docs/admin.md#migração-de-administradores-existentes)
 
+## Publicar a interface web
+
+Para o GitHub Pages em `/sportlife.app/`, envie o projeto completo ao repositório e selecione **Settings → Pages → Source → GitHub Actions**. O fluxo em `.github/workflows/pages.yml` compila a interface com o prefixo do repositório e publica a pasta `dist`. A aba Actions permite executar o fluxo manualmente após configurar Pages.
+
+Para o Firebase Hosting em um domínio próprio ou na raiz de um domínio Firebase, execute `npm ci` e `npm run build` sem definir `SPORTLIFE_BASE`. Com a CLI do Firebase autenticada, execute `firebase deploy --only hosting --project ID_DO_PROJETO`. O arquivo `firebase.json` aponta para `dist`. O arquivo `dist/SportLife.html` abre a demonstração também por download e usa rotas com `#`.
+
+A demonstração armazena os treinos no navegador. Contas e sincronização dependem da API e do PostgreSQL descritos acima. A publicação estática cobre a interface.
+
 ## Imagens de satélite
 
 A gravação e o histórico usam **MapLibre GL JS** com o estilo **Mapbox Satellite v9** pela **Static Tiles API**. Defina `VITE_MAPBOX_PUBLIC_TOKEN` em `.env.local` ou nas variáveis de compilação. Use somente um token público `pk.` da conta responsável pelo app. Em produção, configure um token dedicado e restrinja as URLs ao domínio do SportLife. [API](https://docs.mapbox.com/api/maps/static-tiles/) · [Tokens](https://docs.mapbox.com/accounts/guides/tokens/)
