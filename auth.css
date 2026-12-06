@@ -1,0 +1,36 @@
+.auth-form > .button,
+.auth-provider > .button {
+  width: 100%;
+}
+
+.auth-measures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 12px;
+}
+
+.auth-help {
+  font-size: .8125rem;
+  margin-top: -7px;
+}
+
+.auth-feedback + .auth-form {
+  margin-top: 14px;
+}
+
+.auth-provider {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  text-align: center;
+}
+
+.auth-provider > span {
+  color: hsl(var(--foreground-soft));
+  font-size: .8125rem;
+}
+
+.auth-links {
+  gap: 4px 14px;
+  margin-top: 12px;
+}

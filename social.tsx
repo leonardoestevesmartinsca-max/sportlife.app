@@ -1,0 +1,143 @@
+import { compressedPhoto, photoAccept } from './image-upload'
+import { useState, type FormEvent } from 'react'
+import { CalendarDays, Flag, Heart, ImagePlus, LockKeyhole, MapPin, MessageCircle, Plus, Search, Shield, Trash2, Trophy, UsersRound } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { sports, sportTracksDistance } from './domain.mjs'
+import { km, shortDate, shortTime, uid, workoutDay, type Club, type ClubEvent, type Post, type Sport } from './model'
+import { useSport } from './store'
+import { dataOf, Empty, Heading, Modal, PillTabs, SaveButton, Select, SportIcon } from './ui'
+import { RoutePlot } from './workout'
+
+function PostCard({post}: {post: Post}) {
+  const {state, change, message} = useSport()
+  const [show, setShow] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const [report, setReport] = useState(false)
+  const [edit, setEdit] = useState('')
+  const w = post.workoutId ? state.workouts.find(w => w.id === post.workoutId) : undefined
+  const name = post.mine ? state.settings.name : post.author
+  const authorLink = post.mine ? '/profile' : `/profile/${encodeURIComponent(post.author)}`
+  function update(fn: (old: Post) => Post) {
+    change(s => ({...s, posts: s.posts.map(p => p.id === post.id ? fn(p) : p)}))
+  }
+  function comment(e: FormEvent<HTMLFormElement>) {
+    const text = String(dataOf(e).get('text')).trim()
+    if (!text) return
+    const id = uid()
+    update(p => ({...p, comments: edit ? p.comments.map(c => c.id === edit ? {...c,text} : c) : [...p.comments, {id,text,author: state.settings.name, mine: true}]}))
+    e.currentTarget.reset()
+    setEdit('')
+  }
+  return <article className="panel post-card">
+    <div className="panel-heading"><div className="caption-icon"><Link to={authorLink} className={`avatar ${post.color ?? ''}`} aria-label={`Perfil de ${name}`}>{post.initials}</Link><div><Link to={authorLink} className="post-author">{name}</Link><p>{shortDate(post.date)}{post.mine && state.settings.private ? ' · Perfil privado' : ''}</p></div></div><div className="post-tools"><SaveButton item={{type:'Post',id:post.id}}/><button type="button" className="icon-button more-button" aria-label="Opções da publicação" aria-expanded={menu} onClick={() => setMenu(!menu)}>···</button></div></div>
+    {menu && <div className="post-menu actions">{post.mine ? <button className="button secondary" onClick={() => {change(s => ({...s, posts: s.posts.filter(p => p.id !== post.id)})); message('Publicação excluída.')}}><Trash2 size={17}/>Excluir publicação</button> : <><button className="button secondary" onClick={() => setReport(true)}><Flag size={16}/>Denunciar</button><button className="button secondary" onClick={() => {change(s => ({...s, blocked: [...s.blocked, post.author], following: s.following.filter(n => n !== post.author)})); message('Atleta bloqueado nesta demonstração.')}}>Bloquear atleta</button></>}</div>}
+    {post.text && <p className="post-copy">{post.text}</p>}
+    {w && <div className="shared-workout"><SportIcon sport={w.sport}/><span>{sportTracksDistance(w.sport) ? <><strong>{km(w.distance)} km</strong><small>{shortTime(w.seconds)}</small></> : <><strong>{w.sport}</strong><small>{shortTime(w.seconds)}</small></>}</span></div>}
+    {w && post.share === 'map' && w.points.length > 1 && <RoutePlot points={w.points}/>}
+    {post.image && <img loading="lazy" decoding="async" className="post-image" src={post.image} alt="Foto da publicação"/>}
+    <div className="post-interactions"><button className={'text-button' + (post.liked ? ' liked' : '')} aria-label={post.liked ? 'Descurtir' : 'Curtir'} aria-pressed={Boolean(post.liked)} onClick={() => update(p => ({...p, liked: !p.liked, likes: p.likes + (p.liked ? -1 : 1)}))}><Heart size={18} fill={post.liked ? 'currentColor' : 'none'}/>{post.likes}</button><button className="text-button" aria-expanded={show} onClick={() => setShow(!show)}><MessageCircle size={18}/>{post.comments.length} {post.comments.length === 1 ? 'comentário' : 'comentários'}</button></div>
+    {show && <div className="comments">{post.comments.map(c => <div className="comment" key={c.id}><div><strong>{c.author}</strong><p>{c.text}</p></div>{c.mine && <div className="actions"><button className="text-button" onClick={() => setEdit(c.id)}>Editar</button><button className="icon-button" aria-label="Excluir comentário" title="Excluir comentário" onClick={() => update(p => ({...p,comments:p.comments.filter(i => i.id !== c.id)}))}><Trash2 size={15}/></button></div>}</div>)}
+      <form key={edit} className="inline-form" onSubmit={comment}><label>{edit ? 'Edite seu comentário' : 'Seu comentário'}<input name="text" required maxLength={350} defaultValue={post.comments.find(c => c.id === edit)?.text}/></label><button className="button secondary">{edit ? 'Salvar' : 'Enviar'}</button>{edit && <button type="button" className="text-button" onClick={() => setEdit('')}>Cancelar</button>}</form>
+    </div>}
+    {report && <Modal title="Denunciar publicação" close={() => setReport(false)}><form className="stack" onSubmit={e => {const reason = String(dataOf(e).get('reason')); const id = uid(); change(s => ({...s, reports: [...s.reports, {id, target: post.id, reason}]})); setReport(false); message('Denúncia salva nesta demonstração.')}}><label>Motivo<Select name="reason"><option>Conteúdo impróprio</option><option>Assédio</option><option>Spam</option><option>Outro</option></Select></label><div className="actions"><button className="button secondary" type="button" onClick={() => setReport(false)}>Cancelar</button><button className="button primary">Registrar denúncia</button></div></form></Modal>}
+  </article>
+}
+
+function Composer({club, close}: {club?: string; close: () => void}) {
+  const {state, change, message} = useSport()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    const values = dataOf(e)
+    const text = String(values.get('text')).trim()
+    const file = values.get('image') as File
+    if (!text && !file.size) {setError('Escreva uma mensagem ou selecione uma foto.'); return}
+    try {
+      setBusy(true)
+      const image = file.size ? await compressedPhoto(file) : undefined
+      const newPost: Post = {id: uid(), author: state.settings.name, initials: state.settings.name.split(/\s+/).slice(0,2).map(s => s[0]).join('').toUpperCase(), text, image, likes: 0, comments: [], mine: true, date: new Date().toISOString(), club}
+      change(s => ({...s, posts: [newPost, ...s.posts]}))
+      message('Publicação salva neste dispositivo.')
+      close()
+    } catch (issue) {setError(issue instanceof Error ? issue.message : 'Não foi possível processar a imagem.')}
+    finally {setBusy(false)}
+  }
+  return <Modal title="Nova publicação" close={close}><form className="stack" onSubmit={submit}><label>Mensagem<textarea name="text" rows={4} maxLength={600} placeholder="Como foi seu treino?"/></label><label><span><ImagePlus size={16}/> Foto (opcional)</span><input type="file" name="image" accept={photoAccept}/></label>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions"><button className="button secondary" type="button" onClick={close}>Cancelar</button><button className="button primary" disabled={busy}>{busy ? 'Processando…' : 'Publicar'}</button></div></form></Modal>
+}
+
+export function CommunityPage() {
+  const {state} = useSport()
+  const [tab, setTab] = useState('Geral')
+  const [compose, setCompose] = useState(false)
+  const [limit, setLimit] = useState(10)
+  const emptyTitle = tab === 'Seguindo' ? 'Nenhuma publicação de quem você segue'
+    : tab === 'Meu perfil' ? 'Você ainda não publicou' : 'Nenhuma publicação'
+  const emptyDetail = tab === 'Seguindo' ? 'Siga atletas para ver o que eles publicam.' : 'Use Nova publicação para compartilhar um treino.'
+  const rows = state.posts.filter(p => !p.club && !state.blocked.includes(p.author) && (tab === 'Geral' || (tab === 'Meu perfil' ? p.mine : state.following.includes(p.author)))).sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+  return <><Heading title="Comunidade" subtitle="Publicações e treinos da comunidade" action={<button className="button primary" onClick={() => setCompose(true)}><Plus size={18}/>Nova publicação</button>}/>
+    <div className="detail-grid social-grid"><div className="stack"><PillTabs items={['Geral','Seguindo','Meu perfil']} value={tab} set={v => {setTab(v); setLimit(10)}} label="Filtro de publicações"/>{rows.length ? rows.slice(0,limit).map(post => <PostCard post={post} key={post.id}/>) : <Empty icon={MessageCircle} title={emptyTitle} detail={emptyDetail}/>}{rows.length > limit && <button className="button secondary" onClick={() => setLimit(l => l+10)}>Ver mais</button>}</div>
+    <div className="stack"><section className="panel roomy"><div className="caption-icon"><span className="icon-tile amber"><Trophy size={21}/></span><div><h2>Desafios globais</h2><p>Treine com uma meta em comum</p></div></div><Link className="button secondary" to="/challenges">Ver desafios</Link></section><section className="panel roomy"><div className="caption-icon"><span className="icon-tile violet"><UsersRound size={21}/></span><div><h2>Clubes SportLife</h2><p>Encontre um grupo para treinar</p></div></div><Link className="button secondary" to="/clubs">Explorar clubes</Link></section></div></div>{compose && <Composer close={() => setCompose(false)}/>}
+  </>
+}
+
+export function ClubsPage() {
+  const {state, change, message} = useSport()
+  const navigate = useNavigate()
+  const [query, setQuery] = useState('')
+  const [tab, setTab] = useState('Descobrir')
+  const [create, setCreate] = useState(false)
+  const normalized = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+  const search = normalized(query)
+  const results = state.clubs.filter(c => (tab === 'Descobrir' || c.joined || c.mine) && normalized(`${c.name} ${c.sport} ${c.city}`).includes(search))
+  function submit(e: FormEvent<HTMLFormElement>) {
+    const values = dataOf(e)
+    const name = String(values.get('name')).trim()
+    if (!name) return
+    const newClub: Club = {id: uid(), name, sport: String(values.get('sport')) as Sport, city: String(values.get('city')).trim(), description: String(values.get('description')).trim(), closed: values.get('privacy') === 'Fechado', mine: true, joined: true, members: 0}
+    change(s => ({...s, clubs: [...s.clubs, newClub]}))
+    setCreate(false)
+    message('Clube criado nesta demonstração.')
+    navigate(`/clubs/${newClub.id}`)
+  }
+  return <><Heading title="Clubes" subtitle="Busque grupos por nome, modalidade ou cidade." action={<button className="button primary" onClick={() => setCreate(true)}><Plus size={18}/>Criar clube</button>}/><div className="filter-row"><PillTabs items={['Descobrir','Meus clubes']} value={tab} set={setTab} label="Filtro de clubes"/><label className="search-field"><Search size={17}/><input type="search" aria-label="Buscar clubes" value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar clubes"/></label></div>
+    {!results.length ? <Empty icon={UsersRound} title="Nenhum clube encontrado"/> : <div className="card-grid">{results.map(club => <article className="panel club-card" key={club.id}>{club.image ? <img loading="lazy" decoding="async" src={club.image} alt="Atividade de corrida ao ar livre"/> : <div className={`club-banner ${club.sport === 'Ciclismo' ? 'violet' : 'blue'}`}><SportIcon sport={club.sport} size={38}/></div>}<div className="roomy"><div className="panel-heading"><span className="badge">{club.sport}</span><SaveButton item={{type:'Clube',id:club.id}}/></div><h2><Link to={`/clubs/${club.id}`}>{club.name}</Link></h2><p className="muted">{club.city || 'Local a combinar'}</p><p>{club.description}</p><div className="line-row"><span><UsersRound size={16}/> {club.members + (club.joined ? 1 : 0)} membros</span><span>{club.closed ? 'Fechado' : 'Público'}</span></div><Link className="button secondary" to={`/clubs/${club.id}`}>Ver clube</Link></div></article>)}</div>}
+    {create && <Modal title="Criar clube" close={() => setCreate(false)}><form className="stack" onSubmit={submit}><label>Nome<input name="name" maxLength={70} required/></label><div className="form-grid"><label>Modalidade<Select name="sport">{sports.map(s => <option key={s}>{s}</option>)}</Select></label><label>Visibilidade<Select name="privacy"><option>Público</option><option>Fechado</option></Select></label></div><label>Cidade<input name="city" maxLength={70}/></label><label>Descrição<textarea name="description" maxLength={280} required/></label><div className="actions"><button className="button secondary" type="button" onClick={() => setCreate(false)}>Cancelar</button><button className="button primary">Criar clube</button></div></form></Modal>}
+  </>
+}
+
+export function ClubDetail() {
+  const {id} = useParams()
+  const {state, today, change, message} = useSport()
+  const [compose, setCompose] = useState(false)
+  const [eventModal, setEventModal] = useState(false)
+  const club = state.clubs.find(c => c.id === id)
+  if (!club) return <Empty icon={Shield} title="Clube indisponível" action={<Link className="button secondary" to="/clubs">Voltar aos clubes</Link>}/>
+  const member = Boolean(club.joined || club.mine)
+  const posts = state.posts.filter(post => post.club === club.id && !state.blocked.includes(post.author))
+  const events = state.events.filter(e => e.club === club.id).sort((a,b) => (a.day+a.time).localeCompare(b.day+b.time))
+  function createEvent(e: FormEvent<HTMLFormElement>) {
+    const f = dataOf(e)
+    if (!club?.mine) return
+    const event: ClubEvent = {id: uid(), club: club.id, title: String(f.get('title')).trim(), day: String(f.get('day')), time: String(f.get('time')), place: String(f.get('place')).trim()}
+    if (!event.title || !event.place) return
+    change(s => ({...s, events: [...s.events,event]}))
+    setEventModal(false)
+    message('Evento criado.')
+  }
+  return <><Heading title={club.name} subtitle={`${club.sport} · ${club.city || 'Local a combinar'}`} action={<Link className="button secondary" to="/clubs">Clubes</Link>}/><div className="detail-grid"><div className="stack">
+    <section className="panel roomy"><div className="panel-heading"><SportIcon sport={club.sport}/><SaveButton item={{type:'Clube',id:club.id}}/></div><h2>Sobre o clube</h2><p>{club.description}</p><div className="actions"><span className="badge">{club.closed ? 'Fechado' : 'Público'}</span><span className="badge">{club.members + (member ? 1 : 0)} membros</span>{club.mine ? <span className="badge rose">Criador</span> : !club.closed || member ? <button className="button primary" onClick={() => change(s => ({...s, clubs: s.clubs.map(c => c.id === id ? {...c, joined: !member} : c), events: member ? s.events.map(e => e.club === id ? {...e,rsvp:undefined} : e) : s.events}))}>{member ? 'Sair do clube' : 'Participar do clube'}</button> : <span className="info"><LockKeyhole size={16}/> Entrada por convite</span>}</div></section>
+    {member && <section className="panel roomy"><div className="panel-heading"><h2>Feed do clube</h2><button className="button secondary" onClick={() => setCompose(true)}><Plus size={17}/>Publicar</button></div>{posts.length ? posts.map(post => <PostCard post={post} key={post.id}/>) : <p className="muted">Nenhuma publicação no clube.</p>}</section>}
+    </div><section className="panel roomy"><div className="panel-heading"><div className="caption-icon"><span className="icon-tile violet"><CalendarDays size={20}/></span><h2>Eventos</h2></div>{club.mine && <button className="button secondary" onClick={() => setEventModal(true)}><Plus size={17}/>Novo</button>}</div>{!member ? <p className="muted">Eventos disponíveis para membros.</p> : !events.length ? <p className="muted">Nenhum evento agendado.</p> : events.map(event => <div className="event-row" key={event.id}><strong>{event.title}</strong><p>{shortDate(event.day)} · {event.time}</p><p><MapPin size={15}/>{event.place}</p><Select aria-label={`Confirmação para ${event.title}`} value={event.rsvp ?? ''} onChange={e => {const rsvp = e.target.value as ClubEvent['rsvp']; change(s => ({...s, events: s.events.map(x => x.id === event.id ? {...x,rsvp} : x)})); message('Confirmação registrada.')}}><option value="" disabled>Confirmar presença</option><option>Vou</option><option>Talvez</option><option>Não vou</option></Select></div>)}</section></div>
+    {compose && <Composer club={club.id} close={() => setCompose(false)}/>}
+    {eventModal && <Modal title="Criar evento" close={() => setEventModal(false)}><form className="stack" onSubmit={createEvent}><label>Título<input name="title" required maxLength={75}/></label><div className="form-grid"><label>Dia<input type="date" name="day" required min={today}/></label><label>Horário<input type="time" name="time" required/></label></div><label>Local<input name="place" required maxLength={100}/></label><div className="actions"><button className="button secondary" type="button" onClick={() => setEventModal(false)}>Cancelar</button><button className="button primary">Criar evento</button></div></form></Modal>}
+  </>
+}
+
+export function ChallengesPage() {
+  const {state, change, today} = useSport()
+  const start = today.slice(0,7) + '-01'
+  const month = new Intl.DateTimeFormat('pt-BR', {month:'long', timeZone:'UTC'}).format(new Date(today + 'T12:00:00Z'))
+  const eligible = state.workouts.filter(w => w.sport === 'Corrida' && w.quality === 'verified' && workoutDay(w.date,state.settings.zone) >= start && workoutDay(w.date,state.settings.zone) <= today)
+  const distance = eligible.reduce((n,w) => n+w.distance,0)
+  return <><Heading title="Desafios globais" subtitle="Progresso no desafio do mês"/><section className="panel roomy challenge-card"><span className="icon-tile amber"><Trophy size={23}/></span><h2>Desafio de corrida de {month}</h2><p className="muted">Demonstração · 30 km de corrida no mês</p><p>Só entram na meta as corridas verificadas.</p>{state.joinedChallenge && <><div className="line-row"><strong>{km(distance, 1)} / 30 km</strong><span>{eligible.length} {eligible.length === 1 ? 'corrida verificada' : 'corridas verificadas'}</span></div><div className="progress" role="progressbar" aria-label="Progresso do desafio" aria-valuenow={Math.round(Math.min(100,distance/300))}><span style={{width:`${Math.min(100,distance/300)}%`}}/></div></>}<button className={`button ${state.joinedChallenge ? 'secondary' : 'primary'}`} onClick={() => change(s => ({...s, joinedChallenge: !s.joinedChallenge}))}>{state.joinedChallenge ? 'Sair do desafio' : 'Participar do desafio'}</button></section></>
+}
