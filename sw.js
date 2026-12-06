@@ -1,7 +1,4 @@
-const scopePath = new URL(self.registration.scope).pathname;
-const cachePrefix = scopePath === '/' ? 'sportlife-shell-' : 'sportlife-scoped-' + encodeURIComponent(scopePath) + '-';
-const CACHE = cachePrefix + '560ff3a7c7e4f733';
-const scoped = path => scopePath + path.slice(1);
+const CACHE = 'sportlife-shell-__SPORTLIFE_WEB_RELEASE__';
 const assetPath = /^\/assets\/[\w.-]+\.(js|mjs|css|woff2|png|webp|svg)$/;
 const permitsCache = response => response.ok && !response.redirected &&
   !/\b(?:private|no-store)\b/i.test(response.headers.get('Cache-Control') ?? '');
@@ -9,7 +6,7 @@ const permitsCache = response => response.ok && !response.redirected &&
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);
   const [shell, manifest] = await Promise.all([
-    fetch(scopePath, {cache:'reload'}), fetch(scoped('/precache.json'), {cache:'reload'}),
+    fetch('/', {cache:'reload'}), fetch('/precache.json', {cache:'reload'}),
   ]);
   if (!permitsCache(shell) || !shell.headers.get('Content-Type')?.includes('text/html') || !manifest.ok || manifest.redirected) {
     throw new Error('App shell unavailable');
@@ -19,30 +16,30 @@ self.addEventListener('install', event => event.waitUntil((async () => {
     throw new Error('Invalid app shell assets');
   }
   const shellHtml = await shell.clone().text();
-  if (!shellHtml.includes('<div id="root">') || !assets.some(path => path.endsWith('.js') && shellHtml.includes(scoped(path)))) {
+  if (!shellHtml.includes('<div id="root">') || !assets.some(path => path.endsWith('.js') && shellHtml.includes(path))) {
     throw new Error('Invalid app shell');
   }
   await Promise.all(assets.map(async path => {
-    const response = await fetch(scoped(path), {cache:'reload'});
+    const response = await fetch(path, {cache:'reload'});
     if (!permitsCache(response)) throw new Error('App asset unavailable');
-    await cache.put(scoped(path),response);
+    await cache.put(path,response);
   }));
-  await cache.put(scopePath,shell);
+  await cache.put('/',shell);
 })()));
 self.addEventListener('activate', event => event.waitUntil((async () => {
-  await Promise.all((await caches.keys()).filter(key => key.startsWith(cachePrefix) && key !== CACHE).map(key => caches.delete(key)));
+  await Promise.all((await caches.keys()).filter(key => key.startsWith('sportlife-shell-') && key !== CACHE).map(key => caches.delete(key)));
   await self.clients.claim();
 })()));
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin || !url.pathname.startsWith(scopePath)) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   let path;
-  try { path = decodeURIComponent('/' + url.pathname.slice(scopePath.length)).toLowerCase(); } catch { return; }
+  try { path = decodeURIComponent(url.pathname).toLowerCase(); } catch { return; }
   if (/^\/(?:api|admin\/v1)(?:\/|$)/.test(path)) return;
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request,{cache:'no-store'}).catch(async () => (await (await caches.open(CACHE)).match(scopePath)) ?? Response.error()));
-  } else if (assetPath.test('/' + url.pathname.slice(scopePath.length))) {
+    event.respondWith(fetch(request,{cache:'no-store'}).catch(async () => (await (await caches.open(CACHE)).match('/')) ?? Response.error()));
+  } else if (assetPath.test(url.pathname)) {
     event.respondWith((async () => (await (await caches.open(CACHE)).match(request)) ?? fetch(request))());
   }
 });
@@ -72,7 +69,7 @@ self.addEventListener('push', event => event.waitUntil((async () => {
     minutes===1 ? 'Falta 1 minuto para começar.' : 'Faltam '+minutes+' minutos para começar.';
   await self.registration.showNotification(sportMarks[item.sport]+' '+item.title,{
     body:'Horário programado '+item.time+'. '+remaining,
-    icon:scoped('/assets/logo.svg'),
+    icon:'/assets/logo.svg',
     tag:'sportlife-schedule-'+item.tag,
     renotify:false,
     data:{id:item.id,day:item.day},
@@ -85,9 +82,9 @@ self.addEventListener('notificationclick', event => {
   event.waitUntil((async () => {
     const {id,day}=event.notification.data ?? {};
     if (typeof id!=='string' || !reminderId.test(id) || typeof day!=='string' || !reminderDay.test(day)) return;
-    const path=scoped('/schedule')+'?'+new URLSearchParams({day,activity:id,reminder:'1'});
+    const path='/schedule?'+new URLSearchParams({day,activity:id,reminder:'1'});
     const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
-    const open=windows.find(client=>client.url.startsWith(self.registration.scope));
+    const open=windows.find(client=>new URL(client.url).origin===self.location.origin);
     if (open && 'navigate' in open) {
       try {
         const client=await open.navigate(path);
