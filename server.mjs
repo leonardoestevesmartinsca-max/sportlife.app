@@ -1,472 +1,373 @@
-import { sports } from '../../src/domain.mjs'
 import express from 'express'
 import rateLimit from 'express-rate-limit'
 import { createServer } from 'node:http'
+import { AuthenticationBusy, currentAccountStatus, digestToken as sha, legacyPasswordDigest, newToken, passwordDigest, verifyPassword } from './identity.mjs'
+import { serviceDatabase, transaction } from './db.mjs'
+import { startFirestoreMaintenance } from './firestore/maintenance.mjs'
+import { installAthleteAuth, parseProfileUpdate } from './athlete-auth.mjs'
+import { authProviders, emailAddress } from './auth-providers.mjs'
+import { athleteCsp, checkOrigin, cspMeta, embeddedPanelOrigins, httpLimits, portableCsp, privateResponses, securityHeaders, trustedProxyAddresses, validateDeployment } from './http-security.mjs'
+import { manualWorkoutAllowed, resolvedConfiguration } from './admin/domain.mjs'
 import { resolve } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { existsSync } from 'node:fs'
 import { z } from 'zod'
-import { AuthenticationBusy, digestToken, newToken, passwordDigest, verifyPassword } from '../identity.mjs'
-import { bootstrapAdmin, serviceDatabase } from '../db.mjs'
-import { checkOrigin, embeddedPanelOrigins, httpLimits, privateResponses, securityHeaders, trustedProxyAddresses, validateDeployment } from '../http-security.mjs'
-import {
-  AdminError, adminTx, allows, appendAudit, conflict, consumeOtp, createAdminSession, denied,
-  encryptSeed, missing, newSeed, roleNames, serializedPermissions, totpKey, unauthenticated,
-} from './security.mjs'
-import { maskEmail } from './domain.mjs'
-import { issueStaffInvite, staffEmail, staffGateway, staffName, staffPassword } from './staff.mjs'
+import { registerScheduleRoutes } from './schedule.mjs'
+import { pushRuntimeKey } from './push-protocol.mjs'
+import { parseOwnerAthleteId, registerPremiumRoutes } from './premium.mjs'
+import { registerWellnessRoutes, updateLegacyDetails } from './wellness.mjs'
+import { healthConsentVersion } from '../src/wellness.mjs'
+import { localDay, measure, sports, sportSupportsGps, sportTracksDistance } from '../src/domain.mjs'
 
-const adminCsp = [
-  "default-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'",
-].join('; ')
-const run=callback=>(req,res,next)=>Promise.resolve().then(()=>callback(req,res)).catch(next)
-const id=z.string().uuid()
-const reason=z.string().trim().min(8).max(240)
-const otp=z.string().regex(/^\d{6}$/)
-const tokenInput=z.string().regex(/^[A-Za-z0-9_-]{43}$/)
-const key=z.string().regex(/^[a-z][a-z0-9_]{1,47}$/)
-const refreshName='sportlife_admin_refresh'
-const validDate=z.string().datetime({offset:true})
-const pricing={
-  name:z.string().trim().min(1).max(70),amount_cents:z.number().int().min(0).max(10000000).nullable(),
-  promo_cents:z.number().int().min(0).max(10000000).nullable(),interval_months:z.number().int().min(1).max(12),
-  entitlements:z.array(key).max(25),reason,
-}
-const validPromo=value=>value.promo_cents===null||(value.amount_cents!==null&&value.promo_cents<=value.amount_cents)
-const pageFields={limit:z.coerce.number().int().min(1).max(50).default(25),cursor:id.optional()}
-const failureCode=error=>error instanceof AdminError?error.code:error instanceof z.ZodError?'INVALID_INPUT':'REQUEST_FAILED'
+const SESSION = 'sportlife_session'
+const duration = 7 * 24 * 60 * 60 * 1000
+const todayPattern = /^\d{4}-\d{2}-\d{2}$/
+const date = z.string().regex(todayPattern).refine(v => {
+  const t = Date.parse(v)
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0,10) === v
+})
+const signedCredentials = z.object({
+  email: emailAddress,
+  password: z.string().min(12).max(128),
+}).strict()
+const pointSchema = z.object({
+  ts: z.number().int().nonnegative(), lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180),
+  accuracy: z.number().nonnegative().max(100000), alt: z.number().min(-12000).max(30000).nullable(),
+  segment: z.number().int().nonnegative().max(20000), active: z.number().nonnegative().max(86400),
+}).strict()
+const workoutSchema = z.object({
+  id: z.string().uuid(), title: z.string().trim().min(1).max(80), sport: z.enum(sports),
+  date: z.string().datetime({offset:true}), seconds: z.number().int().min(0).max(86400),
+  distance: z.number().int().min(0).max(1000000), source: z.enum(['gps','manual']), points: z.array(pointSchema).max(20000),
+}).strict()
 
-function refreshCookie(req) {
-  return req.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith(refreshName+'='))?.slice(refreshName.length+1)
+class HttpError extends Error {
+  constructor(status, code, message) {
+    super(message); this.status = status; this.code = code
+  }
 }
-function accountRow(row) {
-  return {id:row.id,name:row.display_name,email:maskEmail(row.email),created_at:row.created_at,status:row.status,suspended_until:row.status==='suspended'?row.suspended_until:null,version:row.admin_version}
+const notFound = () => new HttpError(404, 'RESOURCE_UNAVAILABLE', 'Recurso indisponível.')
+const conflict = () => new HttpError(409, 'CONFLICT', 'O identificador já está associado a outro registro.')
+const permission = () => new HttpError(403,'ACCESS_DENIED','Acesso indisponível para esta sessão.')
+const handler = fn => (req,res,next) => Promise.resolve().then(() => fn(req, res, next)).catch(next)
+
+function cookieOptions() {
+  return {httpOnly:true,secure:process.env.COOKIE_SECURE !== 'false',sameSite:'strict',path:'/api'}
 }
-async function readAccess(db,req) {
-  const token=tokenInput.safeParse(req.get('Authorization')?.match(/^Bearer (.+)$/)?.[1])
-  if (!token.success) throw unauthenticated()
-  const {rows:[actor]}=await db.execute("adminAccess",[digestToken(token.data)])
-  if (!actor?.active) throw unauthenticated()
-  req.admin=actor
-  await db.execute("adminIdleBump",[actor.session_id])
-  return actor
+function sessionCookie(req) {
+  const token = (req.headers.cookie ?? '').split(';').map(value => value.trim()).find(value => value.startsWith(SESSION+'='))?.slice(SESSION.length+1)
+  return /^[A-Za-z0-9_-]{43}$/.test(token ?? '') ? token : undefined
 }
-function verifyVersion(req,record) {
-  const version=Number(req.get('If-Match')?.replace(/^"|"$/g,''))
-  if (!Number.isSafeInteger(version)||version<1) throw new AdminError(400,'VERSION_REQUIRED','Envie a versão atual do registro.')
-  if (version!==record.version) throw conflict()
+async function session(client, user) {
+  const token = newToken()
+  await client.execute("sessionCreate",[sha(token),user,new Date(Date.now()+duration)])
+  return token
 }
-function page(rows,limit) {
-  const data=rows.slice(0,limit)
-  return {data,next_cursor:rows.length>limit?data.at(-1).id:null}
+async function lockProfile(db,user) {
+  await db.execute("profileReference",[user])
 }
-function stepUp(actor) {
-  if (!actor.step_up_until||actor.step_up_until<=new Date()) throw new AdminError(403,'STEP_UP_REQUIRED','Confirme um código MFA recente para continuar.')
-}
-async function replay(db,req) {
-  const requestKey=id.parse(req.get('Idempotency-Key'))
-  const fingerprint=digestToken(JSON.stringify([req.method,req.path,req.get('If-Match'),req.body]))
-  const {rows:[record]}=await db.execute("adminReplayRead",[req.admin.id,requestKey])
-  if(record && record.fingerprint!==fingerprint) throw new AdminError(409,'IDEMPOTENCY_CONFLICT','A chave de operação já foi usada em outra solicitação.')
-  return {requestKey,fingerprint,cached:record?.response}
+async function consentActive(db,user) {
+  const {rows} = await db.execute("consentRead",[user])
+  return rows[0]?.action === 'accepted'
 }
 
-export function createAdminApp(database,{
-  key:secretKey,secure=true,origin,environment='desenvolvimento',clock=Date.now,log,gateway,embeddedPanel,
-  staticRoot=resolve('admin-dist'),trustedProxies,
-}={}) {
-  const app=express()
-  const api=express.Router()
-  const send=(res,data,status=200)=>res.status(status).json(data)
-  const cookie={secure,httpOnly:true,sameSite:'strict',path:'/admin/v1/auth'}
-  const throttle=(limit,options={})=>rateLimit({windowMs:60_000,limit,standardHeaders:'draft-7',legacyHeaders:false,...options,
-    handler:(_req,_res,next)=>next(new AdminError(429,'RATE_LIMIT','Aguarde antes de tentar novamente.'))})
-  const authThrottle=throttle(16)
-  const identityThrottle=throttle(10,{skipSuccessfulRequests:true,keyGenerator:req=>digestToken(req.credentials.email)})
+export function createApp(database, {log, embeddedPanel, staticPath=resolve('dist'), authOrigin=process.env.APP_ORIGIN, authMailer, googleAuth, pushKey = null, ownerAthleteId = null, trustedProxies} = {}) {
+  const app = express()
   app.disable('x-powered-by')
-  app.set('query parser','simple')
-  app.set('trust proxy',trustedProxyAddresses(trustedProxies))
-  app.use(securityHeaders({csp:adminCsp,secure}))
-  if (gateway) app.use(gateway)
-  api.use(privateResponses('admin','adminRequestId',log),throttle(150),(req,_res,next)=>{
-    if (!['GET','HEAD'].includes(req.method)){
-      const expected=origin??`${req.protocol}://${req.get('Host')}`
-      if(!req.get('Origin') || !checkOrigin(req,expected) || req.get('X-SportLife-Admin')!=='1') {
-        req.auditAction='security.request_origin'
-        return next(denied())
-      }
-      if (!req.is('application/json')) return next(new AdminError(415,'CONTENT_TYPE','Envie dados em JSON.'))
+  app.set('query parser', 'simple')
+  app.set('trust proxy', trustedProxyAddresses(trustedProxies))
+  app.use(securityHeaders({csp:athleteCsp, secure:process.env.NODE_ENV==='production', geolocation:true}))
+  const throttle = (limit, options = {}) => rateLimit({windowMs:60000,limit,standardHeaders:'draft-7',legacyHeaders:false,...options,
+    handler:(_req,_res,next)=>next(new HttpError(429,'RATE_LIMIT','Tente novamente em instantes.'))})
+  const authDb = operation => transaction(database, 'auth', operation)
+  app.use('/api', privateResponses('athlete', 'requestId', log), (req, _res, next) => {
+    if (!['GET','HEAD','OPTIONS'].includes(req.method)) {
+      if (!checkOrigin(req, authOrigin)) return next(permission())
+      if (req.method !== 'DELETE' && !req.is('application/json')) return next(new HttpError(415,'CONTENT_TYPE','Envie os dados em JSON.'))
     }
     next()
-  },express.json({limit:'24kb',inflate:false}))
-  app.use('/admin/v1',api)
-
-  const loginSchema=z.object({email:staffEmail,password:staffPassword}).strict()
-  api.post('/auth/login',authThrottle,(req,_res,next)=>{
-    try { req.credentials=loginSchema.parse(req.body);next() }
+  }, throttle(180))
+  app.get('/api/health', handler(async (_req,res) => {await database.doc('sportlife_meta/health').get(); res.json({ok:true})}))
+  const auth = express.Router()
+  auth.use(throttle(20), express.json({limit:'16kb',inflate:false}))
+  const loginThrottle = throttle(12, {skipSuccessfulRequests:true,keyGenerator:req=>sha(req.credentials.email)})
+  function parseCredentials(req, _res, next) {
+    try { req.credentials = signedCredentials.parse(req.body); next() }
     catch (error) { next(error) }
-  },identityThrottle,run(async(req,res)=>{
-    const input=req.credentials
-    const result=await adminTx(database,async db=>{
-      const {rows:[principal]}=await db.execute("staffByEmail",[input.email])
-      const passwordOk=await verifyPassword(input.password,principal?.password_digest)
-      if(!passwordOk || !principal?.active){
-        await appendAudit(db,req,{action:'auth.login',result:'denied'})
-        return null
+  }
+  installAthleteAuth(auth,{
+    authDb,handler,error:(status,code,message)=>new HttpError(status,code,message),throttle,
+    sessionCookie,issueSession:session,secureCookie:cookieOptions().secure,
+    setSessionCookie:(res,token)=>res.cookie(SESSION,token,{...cookieOptions(),maxAge:duration}),
+    clearSessionCookie:res=>res.clearCookie(SESSION,cookieOptions()),
+    origin:authOrigin,mailer:authMailer,google:googleAuth,
+  })
+  auth.post('/login', parseCredentials, loginThrottle, handler(async (req,res) => {
+    const {email,password} = req.credentials
+    const result = await authDb(db=>db.execute("loginCandidate",[email]))
+    const candidate = result.rows[0]
+    if (!await verifyPassword(password,candidate?.password_digest)) throw new HttpError(401,'AUTH_REQUIRED','Não foi possível entrar com essas credenciais.')
+    const upgraded = legacyPasswordDigest(candidate.password_digest) ? await passwordDigest(password) : null
+    const token = await authDb(async db=>{
+      const {rows:[account]}=await db.execute("loginAccount",[candidate.id])
+      if (!account || currentAccountStatus(account.access_status,account.suspended_until)!=='active') throw new HttpError(403,'ACCOUNT_RESTRICTED','O acesso a esta conta está restrito.')
+      if (account.password_digest!==candidate.password_digest && !await verifyPassword(password,account.password_digest)) {
+        throw new HttpError(401,'AUTH_REQUIRED','Não foi possível entrar com essas credenciais.')
       }
-      const challenge=newToken()
-      await db.execute("expiredChallenges",[principal.id])
-      await db.execute("challengeCreate",[digestToken(challenge),principal.id])
-      return challenge
+      if (upgraded && account.password_digest===candidate.password_digest) {
+        await db.execute("updatePasswordDigest",[candidate.id,upgraded])
+      }
+      const previous = sessionCookie(req)
+      if (previous) await db.execute("sessionDelete",[sha(previous)])
+      return session(db,candidate.id)
     })
-    if(!result) throw new AdminError(401,'INVALID_CREDENTIALS','Credenciais administrativas inválidas.')
-    send(res,{challenge:result,expires_in:180})
+    res.cookie(SESSION,token,{...cookieOptions(),maxAge:duration}).json({onboarded:candidate.onboarded})
   }))
-
-  api.post('/auth/mfa/verify',authThrottle,run(async(req,res)=>{
-    const values=z.object({challenge:tokenInput,code:otp}).strict().parse(req.body)
-    const result=await adminTx(database,async db=>{
-      const hash=digestToken(values.challenge)
-      const {rows:[principal]}=await db.execute("challengePrincipal",[hash])
-      if(!principal?.active || !await consumeOtp(db,principal,values.code,secretKey,Math.floor(clock()/1000))){
-        if(principal) await db.execute("challengeFail",[hash])
-        await appendAudit(db,req,{action:'auth.mfa',result:'denied'})
-        return null
-      }
-      req.admin=principal
-      await db.execute("challengeRemove",[hash])
-      const session=await createAdminSession(db,principal.id)
-      await appendAudit(db,req,{action:'auth.mfa'})
-      return session
-    })
-    if(!result) throw new AdminError(401,'INVALID_MFA','Código inválido, expirado ou já utilizado.')
-    res.cookie(refreshName,result.refresh,{...cookie,maxAge:8*60*60*1000})
-    send(res,{access_token:result.access,expires_in:900})
+  auth.post('/logout', handler(async (req,res) => {
+    const token = sessionCookie(req)
+    if (token) await authDb(db=>db.execute("sessionDelete",[sha(token)]))
+    if (token) req.recordSecurity('session_logout')
+    res.clearCookie(SESSION,cookieOptions()).json({ok:true})
   }))
+  app.use('/api/auth',auth)
 
-  api.post('/auth/activate',authThrottle,run(async(req,res)=>{
-    const input=z.object({invitation:tokenInput,password:staffPassword}).strict().parse(req.body)
-    const result=await adminTx(database,async db=>{
-      const {rows:[invite]}=await db.execute("invitationRead",[digestToken(input.invitation)])
-      if(!invite){
-        await appendAudit(db,req,{action:'auth.activate',result:'denied'})
-        return null
-      }
-      const enrollment=newToken(),seed=newSeed()
-      await db.execute("invitationEnroll",
-      [invite.id,digestToken(enrollment),encryptSeed(seed,secretKey),await passwordDigest(input.password)])
-      await appendAudit(db,req,{action:'auth.activate',target:invite.id})
-      return {enrollment,seed}
-    })
-    if(!result) throw new AdminError(401,'INVALID_INVITE','Convite inválido, expirado ou já iniciado. Solicite um novo convite se precisar recomeçar.')
-    send(res,result)
-  }))
-
-  api.post('/auth/activate/verify',authThrottle,run(async(req,res)=>{
-    const input=z.object({enrollment:tokenInput,code:otp}).strict().parse(req.body)
-    const result=await adminTx(database,async db=>{
-      const {rows:[invite]}=await db.execute("enrollmentRead",[digestToken(input.enrollment)])
-      if(!invite){
-        await appendAudit(db,req,{action:'auth.activate_verify',result:'denied'})
-        return null
-      }
-      const activation=db.checkpoint()
-      const values=[invite.staff_email,invite.display_name,invite.enrollment_password_digest,invite.enrollment_seed,invite.role]
-      const {rows:[principal]}=invite.migration_principal_id
-        ? await db.execute("staffMigrate",[...values,invite.migration_principal_id])
-        : await db.execute("staffCreate",values)
-      if(!principal||!await consumeOtp(db,principal,input.code,secretKey,Math.floor(clock()/1000))){
-        db.restore(activation)
-        await db.execute("invitationFail",[invite.id])
-        await appendAudit(db,req,{action:'auth.activate_verify',target:invite.id,result:'denied'})
-        return null
-      }
-      req.admin=principal
-      await db.execute("invitationClose",[invite.id])
-      await appendAudit(db,req,{action:'auth.activate_verify',target:principal.id,after:{role:principal.role}})
-      return createAdminSession(db,principal.id)
-    })
-    if(!result) throw new AdminError(401,'INVALID_ENROLLMENT','Código ou cadastro MFA inválido ou expirado.')
-    res.cookie(refreshName,result.refresh,{...cookie,maxAge:8*60*60*1000})
-    send(res,{access_token:result.access,expires_in:900})
-  }))
-
-  api.post('/auth/refresh',authThrottle,run(async(req,res)=>{
-    const refresh=tokenInput.safeParse(refreshCookie(req))
-    if(!refresh.success) throw unauthenticated()
-    const result=await adminTx(database,async db=>{
-      const hash=digestToken(refresh.data)
-      const {rows:[value]}=await db.execute("refreshRead",[hash])
-      if(!value?.active || value.revoked_at || value.expires_at<=new Date() || value.idle_until<=new Date()) return null
-      req.admin=value
-      if(value.used_at){
-        await db.execute("adminRevoke",[value.session_id])
-        await appendAudit(db,req,{action:'auth.refresh_reuse',result:'denied'})
-        return null
-      }
-      const access=newToken(),nextRefresh=newToken()
-      await db.execute("refreshUsed",[hash])
-      await db.execute("adminAccessRotate",[value.session_id,digestToken(access)])
-      await db.execute("refreshCreate",[digestToken(nextRefresh),value.session_id])
-      await appendAudit(db,req,{action:'auth.refresh'})
-      return {access,refresh:nextRefresh}
-    })
-    if(!result){
-      res.clearCookie(refreshName,cookie)
-      throw unauthenticated()
+  const privateApi = express.Router()
+  privateApi.use(handler(async (req,_res,next) => {
+    const token = sessionCookie(req)
+    if (!token) throw new HttpError(401,'AUTH_REQUIRED','Entre para acessar esta área.')
+    req.sessionHash = sha(token)
+    const result = await authDb(db=>db.execute("sessionIdentity",[req.sessionHash]))
+    if (!result.rows.length) throw new HttpError(401,'AUTH_REQUIRED','Entre para acessar esta área.')
+    if (result.rows[0].profile_required && !/^\/profile\/?$/i.test(req.path)) {
+      throw new HttpError(403,'PROFILE_REQUIRED','Complete seu perfil para acessar esta área.')
     }
-    res.cookie(refreshName,result.refresh,{...cookie,maxAge:8*60*60*1000})
-    send(res,{access_token:result.access,expires_in:900})
-  }))
+    req.user = result.rows[0].user_id
+    req.data = operation => transaction(database,'athlete',operation,{hash:req.sessionHash,user:req.user,
+      denied:()=>new HttpError(401,'AUTH_REQUIRED','Entre para acessar esta área.')})
+    next()
+  }), throttle(120,{keyGenerator:req=>req.user}))
+  const smallJson = express.json({limit:'24kb',inflate:false})
+  const workoutJson = express.json({limit:'4mb',inflate:false})
+  privateApi.use((req,res,next)=>(req.method==='POST' && ['/workouts','/workouts/'].includes(req.path.toLowerCase()) ? workoutJson : smallJson)(req,res,next))
 
-  function route(method,path,permission,operation,options={}) {
-    if(!permission) throw new Error(`Permissão obrigatória: ${method} ${path}`)
-    api[method](path,...(options.throttle?[authThrottle]:[]),run(async(req,res)=>{
-      req.auditAction=permission
-      const result=await adminTx(database,async(db)=>{
-        const actor=await readAccess(db,req)
-        if(!allows(actor.role,permission)) throw denied()
-        if(options.critical) stepUp(actor)
-        const request=options.idempotent?await replay(db,req):null
-        if(request?.cached) return request.cached
-        const value=await operation(db,req,res)
-        if(options.write || options.auditRead) {
-          const audit_id=await appendAudit(db,req,{action:permission,...value.audit})
-          if(options.write) value.body={...value.body,audit_id}
-        }
-        if(request) await db.execute("adminReplayWrite",
-          [actor.id,request.requestKey,request.fingerprint,value.body])
-        return value.body
-      })
-      if(options.clearCookie) res.clearCookie(refreshName,cookie)
-      send(res,result)
-    }))
-  }
-  route('get','/me','identity:self:read',async(_db,req)=>{
-    return {body:{id:req.admin.id,name:req.admin.display_name,role:req.admin.role,permissions:serializedPermissions(req.admin.role),environment,step_up_until:req.admin.step_up_until}}
-  })
-  route('post','/auth/logout','identity:self:read',async(db,req)=>{
-    await db.execute("adminRevoke",[req.admin.session_id])
-    return {body:{ok:true},audit:{action:'auth.logout'}}
-  },{write:true,clearCookie:true})
-  route('post','/auth/step-up','identity:self:read',async(db,req)=>{
-    const {code}=z.object({code:otp}).strict().parse(req.body)
-    const {rows:[principal]}=await db.execute("principalRead",[req.admin.id])
-    if(!await consumeOtp(db,principal,code,secretKey,Math.floor(clock()/1000))) throw new AdminError(403,'INVALID_MFA','Use um código MFA novo e válido.')
-    const {rows:[out]}=await db.execute("adminStepUp",[req.admin.session_id])
-    return {body:out,audit:{action:'auth.step_up'}}
-  },{write:true,throttle:true})
-  route('get','/dashboard','dashboard:overview:read',async(db,req)=>{
-    const {days}=z.object({days:z.enum(['1','7','30','90']).default('30').transform(Number)}).strict().parse(req.query)
-    const accounts=await db.execute("dashboardAccounts",[days])
-    const activities=await db.execute("dashboardActivities",[days])
-    const flags=allows(req.admin.role,'platform:flag:read')?await db.execute("dashboardFlags"):null
-    const posts=allows(req.admin.role,'moderation:post:read')?await db.execute("dashboardReports"):null
-    const trend=await db.execute("dashboardTrend",[days])
-    const settings=await db.execute("dashboardActive")
-    return {body:{accounts:accounts.rows[0],activities:activities.rows,flags:flags?.rows[0]??null,reports:posts?.rows[0]??null,
-      trend:trend.rows,active:settings.rows[0].active,updated_at:new Date().toISOString()}}
-  })
-  route('get','/users','users:account:read',async(db,req)=>{
-    const q=z.object({...pageFields,q:z.string().trim().max(100).optional(),status:z.enum(['active','suspended','blocked']).optional()}).strict().parse(req.query)
-    const {rows}=await db.execute("adminAccountsList",[q.q||null,q.status,q.cursor,q.limit+1])
-    return {body:page(rows.map(accountRow),q.limit)}
-  },{auditRead:true})
-  route('get','/users/:id','users:account:read',async(db,req)=>{
-    const target=id.parse(req.params.id)
-    const {rows:[person]}=await db.execute("adminAccountRead",[target])
-    if(!person) throw missing()
-    const {rows}=await db.execute("adminAccountTimeline",[target])
-    return {body:{...accountRow(person),timeline:rows},audit:{target}}
-  },{auditRead:true})
-  for(const [action,to,critical] of [['suspend','suspended',false],['block','blocked',true],['reactivate','active',true]]){
-    route('post',`/users/:id/${action}`,`users:account:${action}`,async(db,req)=>{
-      const target=id.parse(req.params.id)
-      const value=z.object({reason,suspended_until:validDate.optional()}).strict().parse(req.body)
-      if(action==='suspend'){
-        const until=Date.parse(value.suspended_until??'')
-        if(!Number.isFinite(until)||until<=Date.now()||until>Date.now()+365*86400000) throw new AdminError(422,'INVALID_SUSPENSION','Informe uma data futura no prazo de até um ano.')
-      }else if(value.suspended_until) throw new AdminError(422,'INVALID_SUSPENSION','O prazo é exclusivo de suspensões.')
-      if(target===req.admin.id) throw denied()
-      const {rows:[old]}=await db.execute("adminAccountStatus",[target])
-      if(!old) throw missing()
-      if(old.administrator) throw denied()
-      verifyVersion(req,old)
-      if(old.status===to || (action==='suspend'&&old.status!=='active')) throw conflict()
-      const {rows:[after]}=await db.execute("adminAccountStateUpdate",[target,to,value.suspended_until??null])
-      if(to!=='active') await db.execute("athleteSessionsRevoke",[target])
-      return {body:{id:target,...after},audit:{target,before:{status:old.status,suspended_until:old.suspended_until,version:old.version},after,reason:value.reason}}
-    },{write:true,critical,idempotent:true})
-  }
-  route('post','/users/:id/revoke-sessions','users:session:revoke',async(db,req)=>{
-    const target=id.parse(req.params.id),value=z.object({reason}).strict().parse(req.body)
-    const {rows:[person]}=await db.execute("adminAccountStatus",[target])
-    if(!person) throw missing()
-    if(person.administrator||target===req.admin.id) throw denied()
-    const {rowCount}=await db.execute("athleteSessionsRevoke",[target])
-    return {body:{revoked:rowCount},audit:{target,after:{sessions_revoked:rowCount},reason:value.reason}}
-  },{write:true,critical:true,idempotent:true})
-  route('get','/admins','admins:account:read',async(db)=>{
-    const {rows}=await db.execute("principalsList")
-    return {body:{data:rows.map(v=>({...v,email:maskEmail(v.email)}))}}
-  },{auditRead:true})
-  route('get','/roles','admins:role:read',async()=>({body:{data:roleNames.map(role=>({role,permissions:serializedPermissions(role)}))}}))
-  route('post','/admins/invite','admins:account:create',async(db,req)=>{
-    const input=z.object({email:staffEmail,name:staffName,role:z.enum(roleNames.filter(x=>x!=='super_admin')),reason}).strict().parse(req.body)
-    const invite=await issueStaffInvite(db,{...input,author:req.admin.id})
-    return {body:{invitation:invite.token,expires_at:invite.expires_at},
-      audit:{target:invite.id,after:{role:input.role,expires_at:invite.expires_at},reason:input.reason}}
-  },{write:true,critical:true})
-  route('patch','/admins/:id','admins:account:update',async(db,req)=>{
-    const target=id.parse(req.params.id)
-    const values=z.object({role:z.enum(roleNames.filter(x=>x!=='super_admin')),active:z.boolean(),reason}).strict().parse(req.body)
-    const {rows:[old]}=await db.execute("editablePrincipal",[target])
-    if(!old) throw missing()
-    if(target===req.admin.id||old.role==='super_admin') throw denied()
-    verifyVersion(req,old)
-    const {rows:[after]}=await db.execute("principalUpdate",[target,values.role,values.active])
-    await db.execute("principalSessionsRevoke",[target])
-    await db.execute("principalChallengesRemove",[target])
-    return {body:{id:target,...after},audit:{target,before:old,after,reason:values.reason}}
-  },{write:true,critical:true,idempotent:true})
-  route('get','/activities','activities:activity:read',async(db,req)=>{
-    const q=z.object({...pageFields,sport:z.enum(sports).optional()}).strict().parse(req.query)
-    const {rows}=await db.execute("adminActivitiesList",[q.sport,q.cursor,q.limit+1])
-    return {body:page(rows,q.limit)}
-  },{auditRead:true})
-  route('get','/moderation','moderation:post:read',async(db,req)=>{
-    const q=z.object({...pageFields,pending:z.enum(['true','false']).default('true').transform(x=>x==='true')}).strict().parse(req.query)
-    const {rows}=await db.execute("moderationList",[q.pending,q.cursor,q.limit+1])
-    return {body:page(rows,q.limit)}
-  },{auditRead:true})
-  route('post','/moderation/:id/decision','moderation:post:decide',async(db,req)=>{
-    const target=id.parse(req.params.id)
-    const {decision,reason:note}=z.object({decision:z.enum(['approve','hide','remove']),reason}).strict().parse(req.body)
-    const {rows:[old]}=await db.execute("moderationRead",[target])
-    if(!old) throw missing()
-    if(old.author_id===req.admin.id) throw denied()
-    verifyVersion(req,old)
-    if(old.status==='removed') throw conflict()
-    const status={approve:'published',hide:'hidden',remove:'removed'}[decision]
-    const {rows:[after]}=await db.execute("moderationUpdate",[target,status])
-    await db.execute("moderationResolveReports",[target])
-    return {body:{id:target,...after},audit:{target,before:{status:old.status,version:old.version},after,reason:note}}
-  },{write:true,idempotent:true})
+  const appIndex = staticPath+'/index.html'
+  const panelCsp = embeddedPanel && athleteCsp+`; frame-src ${embeddedPanel.adminOrigin}`
+  const panelShell = panelCsp && existsSync(appIndex)
+    ? readFileSync(appIndex,'utf8').replace(
+      /<meta http-equiv="Content-Security-Policy"[^>]*>/i, () => cspMeta(panelCsp),
+    ) : null
+  const permittedPanel = async (db,user) => Boolean(panelShell && (await db.execute(
+    "panelPermission",[user],
+  )).rowCount)
 
-  const resources=[
-    {
-      url:'flags',table:'flags',area:'platform:flag',
-      schema:z.object({description:z.string().trim().min(3).max(200),enabled:z.boolean(),rollout:z.number().int().min(0).max(100),reason}).strict(),
-    },
-    {
-      url:'plans',table:'plans',area:'billing:plan',
-      schema:z.object(pricing).strict().refine(validPromo),
-    },
-    {
-      url:'settings',table:'settings',area:'platform:setting',
-      schema:z.object({value:z.union([z.number().int().min(1).max(90),z.string().trim().max(300)]),reason}).strict(),
-    },
-  ]
-  for(const resource of resources){
-    route('get',`/${resource.url}`,`${resource.area}:read`,async(db)=>{
-      const {rows}=await db.execute("resourceList", [resource.table])
-      return {body:{data:rows}}
+  privateApi.get('/configuration',handler(async (req,res)=>{
+    const configuration = await req.data(async db => {
+      const value = await resolvedConfiguration(db,req.user)
+      if (await permittedPanel(db,req.user)) value.staff_panel = true
+      return value
     })
-    route('patch',`/${resource.url}/:key`,`${resource.area}:update`,async(db,req)=>{
-      const target=key.parse(req.params.key)
-      const input=resource.schema.parse(req.body)
-      if(resource.url==='settings' && ((target==='active_days'&&typeof input.value!=='number')||(target==='maintenance_message'&&typeof input.value!=='string'))) throw new AdminError(422,'INVALID_SETTING','O tipo do valor não corresponde à configuração.')
-      const {rows:[old]}=await db.execute("resourceRead",[resource.table,target])
-      if(!old) throw missing()
-      verifyVersion(req,old)
-      const {rows:[after]}=await db.execute("resourceUpdate",[resource.table,target,input])
-      return {body:after,audit:{target,before:old,after,reason:input.reason}}
-    },{write:true,critical:true,idempotent:true})
-  }
-  route('post','/plans','billing:plan:update',async(db,req)=>{
-    const input=z.object({key,...pricing}).strict().refine(validPromo).parse(req.body)
-    const {rows:[after]}=await db.execute("planCreate",[input.key,input.name,input.amount_cents,input.promo_cents,input.interval_months,input.entitlements])
-    if(!after) throw conflict()
-    return {body:after,audit:{target:input.key,after,reason:input.reason}}
-  },{write:true,critical:true,idempotent:true})
-  route('post','/flags','platform:flag:update',async(db,req)=>{
-    const {key:flag,description,enabled,rollout,reason:note}=z.object({key,description:z.string().trim().min(3).max(200),enabled:z.boolean(),rollout:z.number().int().min(0).max(100),reason}).strict().parse(req.body)
-    const {rows:[after]}=await db.execute("flagCreate",[flag,description,enabled,rollout])
-    if(!after) throw conflict()
-    return {body:after,audit:{target:flag,after,reason:note}}
-  },{write:true,critical:true,idempotent:true})
-  route('post','/users/:id/benefits','billing:benefit:grant',async(db,req)=>{
-    const user=id.parse(req.params.id)
-    if(user===req.admin.id) throw denied()
-    const input=z.object({entitlement:key,expires_at:validDate,reason}).strict().parse(req.body)
-    const until=Date.parse(input.expires_at)
-    if(until<=Date.now()||until>Date.now()+365*86400000) throw new AdminError(422,'INVALID_EXPIRY','Informe uma validade futura de até um ano.')
-    const {rows:[target]}=await db.execute("grantAccount",[user])
-    if(!target) throw missing()
-    const configured=await db.execute("grantConfigured",[input.entitlement])
-    if(!configured.rowCount) throw new AdminError(422,'UNKNOWN_ENTITLEMENT','O benefício não consta nos planos configurados.')
-    const {rows:[after]}=await db.execute("grantCreate",[user,input.entitlement,req.admin.id,input.expires_at])
-    return {body:after,audit:{target:user,after,reason:input.reason}}
-  },{write:true,critical:true,idempotent:true})
-  route('get','/audit','security:audit:read',async(db,req)=>{
-    const q=z.object({...pageFields,result:z.enum(['success','denied','error']).optional()}).strict().parse(req.query)
-    const {rows}=await db.execute("auditList",[q.result,q.cursor,q.limit+1,req.admin.role==='super_admin'])
-    return {body:page(rows,q.limit)}
-  },{auditRead:true})
-  api.use(run(async req=>{
-    await adminTx(database,db=>readAccess(db,req))
-    throw missing()
+    res.json(configuration)
   }))
+  privateApi.get('/staff-panel',handler(async (req,res)=>{
+    if (!await req.data(db=>permittedPanel(db,req.user))) throw notFound()
+    res.json({origin:embeddedPanel.adminOrigin})
+  }))
+  privateApi.get('/staff-panel/view',handler(async (req,res)=>{
+    if (!await req.data(db=>permittedPanel(db,req.user))) throw notFound()
+    res.set('Content-Security-Policy',panelCsp).type('html').send(panelShell)
+  }))
+  privateApi.get('/sessions',handler(async (req,res)=>{
+    const {rows}=await req.data(db=>db.execute("sessionsList",[req.user,req.sessionHash]))
+    res.json({items:rows})
+  }))
+  privateApi.delete('/sessions/:id',handler(async (req,res)=>{
+    const id=z.string().uuid().parse(req.params.id)
+    const {rows:[session]}=await req.data(db=>db.execute("sessionRevoke",[id,req.user,req.sessionHash]))
+    if (!session) throw notFound()
+    if (session.current) res.clearCookie(SESSION,cookieOptions())
+    req.recordSecurity('session_revoked')
+    res.json({ok:true})
+  }))
+  privateApi.get('/posts',handler(async (req,res)=>{
+    const result=await req.data(db=>db.execute("postsList"))
+    res.json({items:result.rows.map(({author_id,...item})=>({...item,mine:author_id===req.user}))})
+  }))
+  privateApi.post('/posts',handler(async (req,res)=>{
+    const body=z.object({body:z.string().trim().min(1).max(600)}).strict().parse(req.body).body
+    const result=await req.data(db=>db.execute("postCreate",[req.user,body]))
+    res.status(201).json({...result.rows[0],mine:true})
+  }))
+  privateApi.post('/posts/:id/reports',handler(async (req,res)=>{
+    const post=z.string().uuid().parse(req.params.id)
+    const reason=z.object({reason_code:z.enum(['spam','abuse','other'])}).strict().parse(req.body).reason_code
+    await req.data(async db=>{
+      const {rows}=await db.execute("postReportable",[post,req.user])
+      if (!rows.length) throw notFound()
+      await db.execute("reportCreate",[post,req.user,reason])
+    })
+    res.status(201).json({ok:true})
+  }))
+  privateApi.get('/profile',handler(async (req,res) => {
+    const [{rows:[profile]}, {rows:[account]}] = await Promise.all([
+      req.data(db=>db.execute("profileDetails",[req.user])),
+      authDb(db=>db.execute("passwordConfigured",[req.user])),
+    ])
+    if (!profile || !account) throw notFound()
+    res.json({...profile,...account})
+  }))
+  privateApi.patch('/profile',handler(async (req,res) => {
+    const {input,details} = parseProfileUpdate(req.body)
+    const {name,zone,private: isPrivate,weight_kg: weight} = input
+    const result = await req.data(db=>db.execute("profileUpdate",
+      [req.user,name,zone,isPrivate,weight !== undefined,weight ?? null,details?.sex ?? null,details?.height_cm ?? null,
+        details?.discovery_source ?? null,details?.discovery_other || null]))
+    if (!result.rowCount) throw new HttpError(400,'VALIDATION','Preencha todos os campos do perfil para continuar.')
+    res.json({onboarded:true})
+  }))
+  privateApi.get('/workouts',handler(async (req,res) => {
+    const {cursor,sport} = z.object({cursor:z.string().uuid().optional(),sport:z.enum(sports).optional()}).strict().parse(req.query)
+    const {rows} = await req.data(db=>db.execute("workoutsList",[req.user,sport,cursor]))
+    res.json({items:rows.slice(0,30),cursor:rows.length>30?rows[29].id:null})
+  }))
+  privateApi.post('/workouts',handler(async (req,res) => {
+    const w = workoutSchema.parse(req.body)
+    const started = new Date(w.date)
+    if (started.getTime()>Date.now()+60000 || w.points.some(p=>p.active>w.seconds+1 || p.ts<started.getTime()-60000 || p.ts>Date.now()+60000)) throw new HttpError(400,'INVALID_TIME','O horário do treino é inválido.')
+    const gps = w.source==='gps' && sportSupportsGps(w.sport)
+    const result = measure(w.sport,gps?w.points:[])
+    const quality = !gps || !result.distance ? 'manual' : result.suspicious ? 'review' : 'verified'
+    const distance = gps ? result.distance : sportTracksDistance(w.sport) ? w.distance : 0
+    const hash = sha(JSON.stringify(w))
+    const stored = await req.data(async db=>{
+      if (!gps && !await manualWorkoutAllowed(db,req.user)) throw new HttpError(403,'FEATURE_DISABLED','O registro manual está temporariamente indisponível.')
+      const inserted = await db.execute("workoutCreate",[w.id,req.user,w.sport,w.title,started,w.seconds,distance,result.ascent,gps?'gps':'manual',quality,hash,JSON.stringify(result.splits)])
+      if (!inserted.rows.length) {
+        const existing = (await db.execute("workoutIdempotency",[w.id,req.user])).rows[0]
+        if (!existing || existing.payload_hash!==hash) throw conflict()
+        const {payload_hash, ...item} = existing
+        return item
+      }
+      if (gps && w.points.length) await db.execute("workoutPointsCreate",[w.id,req.user,JSON.stringify(w.points)])
+      return inserted.rows[0]
+    })
+    res.status(201).json(stored)
+  }))
+  privateApi.get('/workouts/:id',handler(async (req,res) => {
+    const id = z.string().uuid().parse(req.params.id)
+    const result = await req.data(async db=>{
+      const item = (await db.execute("workoutRead",[id,req.user])).rows[0]
+      if (!item) throw notFound()
+      const points = (await db.execute("workoutPointsRead",[id,req.user])).rows
+      return {...item,points}
+    })
+    res.json(result)
+  }))
+  privateApi.delete('/workouts/:id',handler(async (req,res) => {
+    const id = z.string().uuid().parse(req.params.id)
+    await req.data(db=>db.execute("workoutDelete",[id,req.user]))
+    res.json({ok:true})
+  }))
+  privateApi.post('/consents',handler(async (req,res) => {
+    const {purpose,action,version} = z.object({purpose:z.enum(['health_terms','health_processing']),action:z.enum(['accepted','revoked']),version:z.enum(['dev-v1',healthConsentVersion])}).strict().parse(req.body)
+    if (action==='accepted' && process.env.ALLOW_DEMO_HEALTH!=='true') throw new HttpError(503,'INTEGRATION_UNAVAILABLE','O fluxo de saúde requer a configuração do ambiente de demonstração.')
+    await req.data(async db=>{
+      await lockProfile(db,req.user)
+      await db.execute("consentRecord",[req.user,purpose,version,action])
+      if (purpose==='health_processing' && action==='revoked') await db.execute("checkinsErase",[req.user])
+    })
+    res.json({ok:true})
+  }))
+  const apiError=(status,code,message)=>new HttpError(status,code,message)
+  const {hasPremium,requirePremium}=registerPremiumRoutes(privateApi,{
+    handler,error:apiError,ownerAthleteId:parseOwnerAthleteId(ownerAthleteId),
+  })
+  registerWellnessRoutes(privateApi,{handler,error:apiError,lockProfile,date,hasPremium})
+  privateApi.route('/wellness/checkins').post(handler(async (req,res) => {
+    const values = z.object({day:date,sleepStart:z.string().datetime({offset:true}),sleepEnd:z.string().datetime({offset:true}),
+      mood:z.number().int().min(1).max(5),pain:z.number().int().min(0).max(10),region:z.string().trim().min(1).max(45).nullable(),
+      side:z.enum(['Esquerdo','Direito','Bilateral','Central']).nullable(),persistent:z.boolean()}).strict().parse(req.body)
+    const elapsed = Date.parse(values.sleepEnd)-Date.parse(values.sleepStart)
+    const painValid = values.pain>0?values.region&&values.side:!values.region&&!values.side&&!values.persistent
+    if (elapsed<=0 || elapsed>86400000 || !painValid) throw new HttpError(400,'VALIDATION','Confira o horário do sono e os campos de dor.')
+    await req.data(async db=>{
+      await lockProfile(db,req.user)
+      if (!await consentActive(db,req.user)) throw permission()
+      const details=await updateLegacyDetails(db,req.user,values,elapsed)
+      await db.execute("checkinLegacyWrite",
+      [req.user,values.day,values.sleepStart,values.sleepEnd,values.mood,values.region,values.side,values.pain,values.persistent,details])
+    })
+    res.json({ok:true})
+  })).get(handler(async (req,res) => {
+    const {before} = z.object({before:date.optional()}).strict().parse(req.query)
+    const result = await req.data(async db=>{
+      if (!await consentActive(db,req.user)) throw permission()
+      return db.execute("checkinsLegacyList",[req.user,before])
+    })
+    res.json({items:result.rows.slice(0,30),cursor:result.rows.length>30?result.rows[29].local_date.toISOString().slice(0,10):null})
+  }))
+  privateApi.route('/wellness/water').post(handler(async (req,res) => {
+    const value = z.object({id:z.string().uuid(),ml:z.number().int().min(1).max(100000),day:date}).strict().parse(req.body)
+    const result = await req.data(async db=>{
+      const inserted = await db.execute("waterCreate",[value.id,req.user,value.ml,value.day])
+      if (inserted.rows.length) return inserted.rows[0]
+      const existing = (await db.execute("waterIdempotency",[value.id,req.user])).rows[0]
+      if (!existing || existing.amount_ml!==value.ml || existing.day!==value.day) throw conflict()
+      return {id:existing.id}
+    })
+    res.status(201).json(result)
+  })).get(handler(async (req,res) => {
+    const data = await req.data(async db=>{
+      const {rows} = await db.execute("profileZone",[req.user])
+      const day = req.query.day === undefined ? localDay(new Date(),rows[0].timezone) : date.parse(req.query.day)
+      return db.execute("waterList",[req.user,day])
+    })
+    res.json({items:data.rows})
+  }))
+  privateApi.post('/wellness/water/:id/reverse',handler(async (req,res) => {
+    const id=z.string().uuid().parse(req.params.id)
+    await req.data(db=>db.execute("waterReverse",[id,req.user]))
+    res.json({ok:true})
+  }))
+  registerScheduleRoutes(privateApi,{handler,error:apiError,pushKey,requirePremium})
+  privateApi.use('/admin',handler(async ()=>{throw permission()}))
+  privateApi.use('/premium',handler(async ()=>{throw permission()}))
+  app.use('/api',privateApi)
+  app.use('/api',(_req,_res,next)=>next(notFound()))
   app.use((error,req,res,next)=>{
-    if(res.headersSent) return next(error)
-    if(error instanceof AuthenticationBusy){
-      return res.set('Retry-After','2').status(429).json({error:{code:'RATE_LIMIT',message:'Aguarde antes de tentar novamente.',request_id:req.adminRequestId}})
+    if (res.headersSent) return next(error)
+    if (error instanceof AuthenticationBusy) {
+      return res.set('Retry-After','2').status(429).json({code:'RATE_LIMIT',message:'Tente novamente em instantes.',request_id:req.requestId})
     }
-    const status=error instanceof AdminError?error.status:error instanceof z.ZodError||error.type==='entity.parse.failed'?400:error.status===413?413:error.status===415?415:500
-    const message=error instanceof AdminError?error.message:status===400?'Verifique os dados informados.':status===413?'A solicitação é grande demais.':'Não foi possível concluir a operação.'
-    const output=()=>res.status(status).json({error:{code:failureCode(error),message,request_id:req.adminRequestId}})
-    if(req.auditAction && (status===403||status===500)){
-      return adminTx(database,db=>appendAudit(db,req,{action:req.auditAction,result:status===403?'denied':'error',after:{code:failureCode(error)}})).then(output,output)
+    const invalid = error instanceof z.ZodError || error.type==='entity.parse.failed'
+    const status = invalid?400:error instanceof HttpError?error.status:error.status===413?413:error.status===415?415:500
+    res.status(status).json({code:invalid?'VALIDATION':error.code&&error instanceof HttpError?error.code:'REQUEST_FAILED',
+      message:invalid?'Verifique os campos enviados.':error instanceof HttpError?error.message:'Não foi possível concluir a operação.',request_id:req.requestId})
+  })
+  if (existsSync(appIndex)) {
+    const portable = staticPath+'/SportLife.html'
+    if (existsSync(portable)) {
+      const script = readFileSync(portable,'utf8').split('<script type="module">')[1]?.split('</script>')[0]
+      if (script) app.get('/SportLife.html', (_req,res)=>res.set('Content-Security-Policy',portableCsp(script)).sendFile(portable))
     }
-    output()
-  })
-
-  app.get('/embedded', (_req,res)=>{
-    if (!embeddedPanel || !existsSync(staticRoot+'/admin.html')) return res.sendStatus(404)
-    res.removeHeader('X-Frame-Options')
-    res.set({
-      'Cache-Control':'no-store',
-      'Content-Security-Policy':adminCsp.replace("frame-ancestors 'none'",`frame-ancestors ${embeddedPanel.appOrigin}`),
-    }).sendFile(staticRoot+'/admin.html')
-  })
-  if(existsSync(staticRoot+'/admin.html')){
-    app.use(express.static(staticRoot,{index:false}))
-    app.get('*',(_req,res)=>res.sendFile(staticRoot+'/admin.html'))
+    app.use(express.static(staticPath))
+    app.get('*',(_req,res)=>res.sendFile(appIndex))
   }
   return app
 }
 
-if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)){
-  const environment=process.env.ADMIN_ENVIRONMENT??'desenvolvimento'
-  const production=process.env.NODE_ENV==='production' || environment!=='desenvolvimento'
-  const key=totpKey(process.env.ADMIN_TOTP_KEY)
-  const origin=process.env.ADMIN_ORIGIN
-  const secure=process.env.ADMIN_COOKIE_SECURE!=='false'
-  const host=process.env.ADMIN_BIND_HOST??'127.0.0.1'
-  if(!origin || (secure && !origin.startsWith('https://'))) {
-    throw new Error('Configure a origem administrativa. HTTPS é exigido fora do desenvolvimento local.')
-  }
-  validateDeployment({origin,secure,host,production})
-  if (production && origin === process.env.APP_ORIGIN) throw new Error('Configure uma origem HTTPS exclusiva para o SportLife Admin.')
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const production=process.env.NODE_ENV==='production'
+  const host=process.env.BIND_HOST ?? '127.0.0.1'
+  validateDeployment({origin:process.env.APP_ORIGIN,secure:cookieOptions().secure,host,production})
   const embeddedPanel=embeddedPanelOrigins({
     enabled:process.env.STAFF_PANEL_EMBED==='true',
     appOrigin:process.env.APP_ORIGIN,
-    adminOrigin:origin,
+    adminOrigin:process.env.ADMIN_ORIGIN,
     production,
   })
-  const gateway=production || process.env.ADMIN_GATEWAY_TOKEN !== undefined ? staffGateway(process.env.ADMIN_GATEWAY_TOKEN) : undefined
   const database=serviceDatabase({production})
-  await bootstrapAdmin(database)
-  createServer(httpLimits,createAdminApp(database,{key,origin,secure,environment,gateway,embeddedPanel,
-    trustedProxies:process.env.ADMIN_TRUSTED_PROXIES})).listen(Number(process.env.ADMIN_PORT??8789),host,()=>console.log(`SportLife Admin em ${origin}`))
+  startFirestoreMaintenance(database)
+  const port = Number(process.env.PORT ?? 8788)
+  createServer(httpLimits,createApp(database,{embeddedPanel,pushKey:pushRuntimeKey(),ownerAthleteId:process.env.SPORTLIFE_OWNER_ATHLETE_ID,
+    trustedProxies:process.env.APP_TRUSTED_PROXIES,...authProviders()})).listen(port,host,()=>console.log(`SportLife API na porta ${port}`))
 }
