@@ -2,7 +2,63 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // O Express autentica e autoriza todas as operações usando suas credenciais do servidor.
+    function activeOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && get(/databases/$(database)/documents/athletes/$(uid)).data.active == true;
+    }
+
+    function boundedList() {
+      return request.query.limit > 0 && request.query.limit <= 30;
+    }
+
+    match /athletes/{uid} {
+      match /profile/current {
+        allow get: if activeOwner(uid);
+      }
+
+      match /workouts/{workoutId} {
+        allow get: if activeOwner(uid);
+        allow list: if activeOwner(uid) && boundedList();
+
+        match /points/{pointId} {
+          function canReadPoints() {
+            return activeOwner(uid)
+              && exists(/databases/$(database)/documents/athletes/$(uid)/workouts/$(workoutId));
+          }
+
+          allow get: if canReadPoints();
+          allow list: if canReadPoints() && boundedList();
+        }
+      }
+
+      match /scheduleEntries/{entryId} {
+        allow get: if activeOwner(uid);
+        allow list: if activeOwner(uid) && boundedList();
+      }
+
+      match /waterLogs/{logId} {
+        allow get: if activeOwner(uid);
+        allow list: if activeOwner(uid) && boundedList();
+      }
+    }
+
+    // Dados privados da PWA. Nenhum documento concede privilégios ou assinatura.
+    match /sportlife_private_v1/{uid}/entries/{entry} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.email_verified == true;
+      }
+      allow read, delete: if owner();
+      allow create, update: if owner()
+        && entry.matches('[a-zA-Z0-9_%-]{1,500}')
+        && request.resource.data.keys().hasOnly(['content'])
+        && request.resource.data.content is string
+        && request.resource.data.content.size() <= 300000;
+    }
+
+    // A API intermedeia toda escrita e o acesso a dados de saúde e administração.
     match /{document=**} {
       allow read, write: if false;
     }
