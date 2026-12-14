@@ -21,6 +21,7 @@ function load(): State {
 }
 
 type Store = {
+  cloudUid?: string
   state: State
   change: (change: (state: State) => State) => void
   message: (message: string) => void
@@ -32,18 +33,26 @@ type Store = {
 }
 const Context = createContext<Store | null>(null)
 
-export function SportProvider({children}: {children: ReactNode}) {
-  const [state, setState] = useState(load)
+type CloudStore = {uid:string; state:State; save:(before:State,after:State)=>void}
+export function SportProvider({children,cloud}: {children: ReactNode;cloud?:CloudStore}) {
+  const [local, setLocal] = useState(() => cloud?.state ?? load())
+  const state = cloud?.state ?? local
+  function setState(update:(current:State)=>State) {
+    if (cloud) cloud.save(state,update(state))
+    else setLocal(update)
+  }
   const [notice, message] = useState('')
   const [today, setToday] = useState(() => day(0, state.settings.zone))
   const [offline, setOffline] = useState(!navigator.onLine)
   useEffect(() => {
+    if (cloud) return
     try { localStorage.setItem(storageKey, JSON.stringify(state)) }
     catch { message('O armazenamento local está indisponível. Mantenha esta aba aberta.') }
   }, [state])
   useEffect(()=>{
+    if (cloud) return
     const synchronize=(event:StorageEvent)=>{
-      if(event.storageArea===localStorage&&event.key===storageKey)setState(load())
+      if(event.storageArea===localStorage&&event.key===storageKey)setLocal(load())
     }
     window.addEventListener('storage',synchronize)
     return ()=>window.removeEventListener('storage',synchronize)
@@ -85,17 +94,25 @@ export function SportProvider({children}: {children: ReactNode}) {
   }
 
   function saveWorkout(workout: Workout) {
-    const value = load()
+    const value = cloud?.state ?? load()
     const next = {...value, workouts: [workout, ...value.workouts.filter(item => item.id !== workout.id)]}
-    localStorage.setItem(storageKey, JSON.stringify(next))
-    setState(next)
+    if (cloud) cloud.save(value,next)
+    else {
+      localStorage.setItem(storageKey, JSON.stringify(next))
+      setLocal(next)
+    }
   }
 
-  return <Context.Provider value={{state, change: setState, message, today, addWater, undoWater, toggleSaved, saveWorkout}}>
-    {offline && <div className="offline" role="status">Sem conexão. A demonstração usa os registros deste navegador.</div>}
+  return <Context.Provider value={{cloudUid:cloud?.uid,state, change: setState, message, today, addWater, undoWater, toggleSaved, saveWorkout}}>
+    {offline && !cloud && <div className="offline" role="status">Sem conexão. A demonstração usa os registros deste navegador.</div>}
     {children}
     {notice && <div className="toast" role="status">{notice}</div>}
   </Context.Provider>
+}
+
+export function useCloudProfile() {
+  const store = useContext(Context)
+  return store?.cloudUid ? store : null
 }
 
 export function useSport() {

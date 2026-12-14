@@ -1,213 +1,219 @@
-import { useEffect,useState,type FormEvent } from 'react'
+import {lazy, Suspense} from 'react'
+import { ProfileAvatar } from './profile-photo'
+import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { useMobileKeyboard } from '../mobile'
-import { BrowserRouter,useSearchParams } from 'react-router-dom'
-import { Activity, BadgeCheck, ChevronRight, CreditCard, FileClock, Flag, Gauge, KeyRound, LogOut, Menu, Search, Settings2, ShieldCheck, UsersRound } from 'lucide-react'
-import { BrandMark } from '../brand'
-import brandIcon from '../../public/assets/logo.svg?inline'
-import { api,ApiError,refresh,setAccess } from './client'
-import { Dashboard,Module,permitted,roles,type Section,type Viewer } from './modules'
-import { Dialog,ErrorBox,Loading,MutationForm,shortDate,type Mutation } from './ui'
+import { BrowserRouter, HashRouter, Link, NavLink, Outlet, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+import { Activity, Bell, Bookmark, CalendarDays, ChevronDown, CircleHelp, Crown, Dumbbell, HeartPulse, History, House, LayoutGrid, LogIn, Menu, Plus, Settings, Shield, Target, UserRound, UsersRound, Utensils, X, type LucideIcon } from 'lucide-react'
+import { Brand } from './brand'
+import { SportProvider, useSport } from './store'
+import { Dashboard } from './dashboard'
+import { WorkoutPage, WorkoutDetail, HistoryPage, RecordsPage } from './workout'
+import { WellnessPage } from './health/page'
+import { AccountWellness } from './health/account'
+import { GoalsPage, MedalsPage, SettingsPage, ProfilePage, NotificationsPage, SubscriptionPage, AuthPage } from './athlete'
+import { CommunityPage, ClubsPage, ClubDetail, ChallengesPage } from './social'
+import { MealPlansPage, RecipesPage, ShoppingPage, StretchingPage, SavedPage, TrainingPage } from './routine'
+import { Empty } from './ui'
+import { SchedulePage } from './schedule-page'
+import { PremiumAccessProvider, PremiumPage, usePremiumAccess } from './premium'
+import { ScheduleProvider } from './schedule-store'
+import { AccountPage, AccountWorkoutDetail, AccountWorkoutRecorder, StaffPanelPage } from './account'
+import { AccountDeletionPage } from './account-deletion'
+import { useMobileKeyboard } from './mobile'
 import './style.css'
 
-const sections=[
-  {key:'dashboard',name:'Visão geral',category:'Painel',description:'Indicadores e pendências da operação.',icon:Gauge,permission:'dashboard:overview:read'},
-  {key:'users',name:'Usuários',category:'Operação',description:'Consulte contas, sessões e intervenções.',icon:UsersRound,permission:'users:account:read'},
-  {key:'activities',name:'Atividades',category:'Operação',description:'Consulte modalidade, origem e qualidade dos registros.',icon:Activity,permission:'activities:activity:read'},
-  {key:'moderation',name:'Moderação',category:'Operação',description:'Revise denúncias e decida sobre publicações.',icon:ShieldCheck,permission:'moderation:post:read'},
-  {key:'plans',name:'Planos e benefícios',category:'Plataforma',description:'Configure preços, promoções e direitos de acesso.',icon:CreditCard,permission:'billing:plan:read'},
-  {key:'flags',name:'Feature flags',category:'Plataforma',description:'Controle quais contas podem usar cada funcionalidade.',icon:Flag,permission:'platform:flag:read'},
-  {key:'settings',name:'Configurações',category:'Plataforma',description:'Gerencie parâmetros operacionais versionados.',icon:Settings2,permission:'platform:setting:read'},
-  {key:'admins',name:'Administradores',category:'Segurança',description:'Gerencie papéis e acesso ao painel.',icon:KeyRound,permission:'admins:account:read'},
-  {key:'audit',name:'Auditoria',category:'Segurança',description:'Consulte o registro das operações e decisões de acesso.',icon:FileClock,permission:'security:audit:read'},
-] as const
-const groups=['Painel','Operação','Plataforma','Segurança']
+type NavItem = { to: string; name: string; icon: LucideIcon }
+const groups: {name: string; items: NavItem[]}[] = [
+  {name: 'PRINCIPAL', items: [
+    {to: '/', name: 'Início', icon: House},
+    {to: '/community', name: 'Comunidade', icon: UsersRound},
+    {to: '/clubs', name: 'Clubes', icon: Shield},
+    {to: '/profile', name: 'Meu perfil', icon: UserRound},
+  ]},
+  {name: 'MEU TREINO', items: [
+    {to: '/history', name: 'Histórico', icon: History},
+    {to: '/goals', name: 'Metas e conquistas', icon: Target},
+    {to: '/wellness', name: 'Saúde', icon: HeartPulse},
+    {to: '/schedule', name: 'Agenda', icon: CalendarDays},
+  ]},
+  {name: 'EXPLORAR', items: [
+    {to: '/training-plans', name: 'Planos de treino', icon: Dumbbell},
+    {to: '/recipes', name: 'Nutrição', icon: Utensils},
+    {to: '/stretching', name: 'Alongamento', icon: Activity},
+    {to: '/saved', name: 'Salvos', icon: Bookmark},
+  ]},
+]
+const labels = Object.fromEntries(groups.flatMap(group => group.items.map(item => [item.to, item.name])))
+Object.assign(labels, {'/workout': 'Gravar atividade', '/records': 'Recordes pessoais', '/medals': 'Medalhas', '/challenges': 'Desafios', '/shopping-list': 'Lista de compras', '/meal-plans': 'Planos alimentares', '/settings': 'Configurações', '/subscription': 'SportLife Premium', '/notifications': 'Notificações'})
 
-function Brand(){
-  return <div className="admin-brand" role="img" aria-label="SportLife Admin">
-    <BrandMark/>
-    <img className="admin-brand-symbol" src={brandIcon} width={44} height={44} alt=""/>
-    <small>Admin</small>
-  </div>
+class Boundary extends Component<{children: ReactNode}, {error: boolean}> {
+  state = {error: false}
+  static getDerivedStateFromError() { return {error: true} }
+  render() {
+    if (!this.state.error) return this.props.children
+    return <div className="panel roomy error-fallback" role="alert"><h1>Não foi possível abrir esta tela</h1><p>Recarregue para tentar novamente.</p><div className="actions"><button className="button primary" onClick={() => location.reload()}>Tentar novamente</button><a className="button secondary" href="/">Voltar ao início</a></div></div>
+  }
 }
 
-function Login({onLogin}:{onLogin:(viewer:Viewer)=>void}){
-  const [challenge,setChallenge]=useState('')
-  const [invitation,setInvitation]=useState(()=>new URLSearchParams(location.hash.slice(1)).get('invite')??'')
-  const [enrollment,setEnrollment]=useState<{enrollment:string;seed:string}>()
-  const [busy,setBusy]=useState(false)
-  const [error,setError]=useState<unknown>()
-  async function submit(e:FormEvent<HTMLFormElement>){
-    e.preventDefault();setBusy(true);setError(undefined)
-    const f=new FormData(e.currentTarget)
-    try {
-      if(enrollment){
-        const session=await api<{access_token:string}>('/auth/activate/verify',{method:'POST',body:{enrollment:enrollment.enrollment,code:String(f.get('code'))}})
-        setAccess(session.access_token)
-        history.replaceState(history.state,'',location.pathname+location.search)
-        onLogin(await api<Viewer>('/me'))
-      }else if(invitation){
-        const password=String(f.get('password'))
-        if(password!==f.get('confirm-password'))throw new Error('As senhas precisam ser iguais.')
-        const result=await api<{enrollment:string;seed:string}>('/auth/activate',{method:'POST',body:{invitation,password}})
-        history.replaceState(history.state,'',location.pathname+location.search)
-        setEnrollment(result)
-      }else if(challenge){
-        const session=await api<{access_token:string}>('/auth/mfa/verify',{method:'POST',body:{challenge,code:String(f.get('code'))}})
-        setAccess(session.access_token)
-        onLogin(await api<Viewer>('/me'))
-      }else{
-        const result=await api<{challenge:string}>('/auth/login',{method:'POST',body:{email:String(f.get('email')),password:String(f.get('password'))}})
-        setChallenge(result.challenge)
-      }
-    } catch(issue) {setError(issue)} finally {setBusy(false)}
-  }
-  const requiresCode=Boolean(challenge||enrollment)
-  const title=enrollment?'Configure seu autenticador':invitation?'Ativar convite':challenge?'Confirme sua identidade':'Acesso administrativo'
-  const copy=enrollment?'Cadastre a chave em um autenticador TOTP. Selecione seis dígitos, período de 30 segundos e SHA-1.':
-    invitation?'Crie uma senha para sua conta administrativa.':challenge?'Digite o código de seis dígitos do seu aplicativo autenticador.':'Use seu e-mail e sua senha de administrador.'
-  function reset(){
-    setChallenge('');setInvitation('');setEnrollment(undefined);setError(undefined)
-    history.replaceState(history.state,'',location.pathname+location.search)
-  }
-  return <main className="admin-login">
-    <section className="login-content">
-      <Brand/>
-      <div className="login-card">
-        <span className="admin-tile red">{requiresCode?<BadgeCheck size={22}/>:<KeyRound size={22}/>}</span>
-        <h1>{title}</h1>
-        <p>{copy}</p>{enrollment&&<code className="mfa-seed">{enrollment.seed}</code>}
-        <form className="admin-form" key={requiresCode?'mfa':'credentials'} onSubmit={submit}>
-          {requiresCode?<label>Código MFA<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus/></label>:<>
-            {!invitation&&<label>E-mail<input name="email" type="email" inputMode="email" autoCapitalize="none" autoComplete="username" required maxLength={254} placeholder="nome@exemplo.com"/></label>}
-            <label>{invitation?'Nova senha administrativa':'Senha administrativa'}<input name="password" type="password" autoComplete={invitation?'new-password':'current-password'} minLength={12} maxLength={128} required/></label>
-            {invitation&&<label>Confirme a nova senha<input name="confirm-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required/></label>}
-          </>}
-          {error!==undefined&&<ErrorBox error={error}/>}
-          <button className="admin-button primary" disabled={busy}>{busy?'Aguarde…':requiresCode?'Confirmar e entrar':'Continuar'}</button>
-          {(challenge||invitation)&&<button type="button" className="admin-text" onClick={reset}>Voltar ao login</button>}
-        </form>
-      </div>
-    </section>
-    <aside className="login-visual" aria-label="SportLife Admin">
-      <div className="login-art" aria-hidden="true"><div/><div/><div/></div>
-      <div className="login-visual-text"><ShieldCheck size={28}/><strong>SportLife<br/><em>Admin.</em></strong><p>Gestão de contas, moderação e configuração da plataforma.</p></div>
-    </aside>
-  </main>
-}
-
-function Workspace({viewer,onLogout}:{viewer:Viewer;onLogout:()=>void}){
-  const [params,setParams]=useSearchParams()
-  const requested=params.get('section')??'dashboard'
-  const available=sections.filter(item=>permitted(viewer,item.permission))
-  const current=available.find(item=>item.key===requested)
-  const [search,setSearch]=useState(false)
-  const [searchText,setSearchText]=useState('')
-  const [menu,setMenu]=useState(false)
-  const [collapsed,setCollapsed]=useState(false)
-  const [mutation,setMutation]=useState<Mutation>()
-  const [invite,setInvite]=useState<{link:string;expires_at:string}>()
-  const [revision,setRevision]=useState(0)
-  const [notice,setNotice]=useState('')
-  const [logoutError,setLogoutError]=useState<unknown>()
-  const days=['1','7','30','90'].includes(params.get('days')??'')?params.get('days')!:'30'
-
-  useEffect(()=>{
-    const handler=(e:KeyboardEvent)=>{
-      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setSearch(true)}
-    }
-    window.addEventListener('keydown',handler)
-    return ()=>window.removeEventListener('keydown',handler)
-  },[])
-  useEffect(()=>{
-    if(!notice)return
-    const timeout=window.setTimeout(()=>setNotice(''),4800)
-    return ()=>window.clearTimeout(timeout)
-  },[notice])
-  function open(section:Section){
-    setParams(section==='dashboard'?{}:{section})
-    setMenu(false);setSearch(false);setSearchText('')
-  }
-  function update(key:string,value:string){
-    setParams(p=>{
-      const next=new URLSearchParams(p)
-      if(value)next.set(key,value);else next.delete(key)
-      if(key!=='cursor'&&key!=='user')next.delete('cursor')
-      return next
-    })
-  }
-  async function logout(){
-    setLogoutError(undefined)
-    try {
-      try {await api('/auth/logout',{method:'POST'})}
-      catch(error){
-        if(!(error instanceof ApiError)||error.status!==401)throw error
-        await refresh()
-        await api('/auth/logout',{method:'POST'})
-      }
-      setAccess('');onLogout()
-    } catch(error) {setLogoutError(error)}
-  }
-  function openPeople(e:FormEvent<HTMLFormElement>){
-    e.preventDefault()
-    if(!searchText.trim()||!permitted(viewer,'users:account:read')) return
-    setParams({section:'users',q:searchText.trim()})
-    setSearch(false);setSearchText('')
-  }
-  const nav=<nav aria-label="Módulos do painel">{groups.map(group=>{
-    const list=available.filter(item=>item.category===group)
-    return list.length?<div className="admin-nav-group" key={group}><span>{group}</span>{list.map(({key,name,icon:Icon})=><button key={key} className={key===requested?'selected':''} title={name} aria-current={key===requested?'page':undefined} onClick={()=>open(key)}><Icon size={18}/><span>{name}</span></button>)}</div>:null
-  })}</nav>
-  return <div className={`admin-shell${collapsed?' collapsed':''}`}>
-    <aside className="admin-sidebar"><Brand/>{nav}<div className="sidebar-bottom"><ShieldCheck size={16}/> <span>Acesso por perfil e MFA</span></div></aside>
-    <div className="admin-viewport">
-      <header className="admin-topbar">
-        <div className="admin-breadcrumb"><button className="admin-icon desktop-menu" aria-label={collapsed?'Expandir menu':'Recolher menu'} onClick={()=>setCollapsed(!collapsed)}><Menu size={19}/></button><button className="admin-icon mobile-menu" aria-label="Abrir menu" aria-haspopup="dialog" aria-expanded={menu} onClick={()=>setMenu(true)}><Menu size={21}/></button><span>Admin</span><ChevronRight size={14}/><strong>{current?.name??'Acesso restrito'}</strong></div>
-        <div className="topbar-right"><button className="search-trigger" aria-label="Pesquisar no painel" onClick={()=>setSearch(true)}><Search size={17}/><span>Pesquisar</span><kbd>Ctrl K</kbd></button><span className="environment" title="Ambiente atual">{viewer.environment}</span><div className="viewer"><span className="viewer-avatar">{viewer.name.slice(0,1).toUpperCase()}</span><div><strong>{viewer.name}</strong><small>{roles[viewer.role]??viewer.role}</small></div></div><button className="admin-icon" title="Sair" aria-label="Sair" onClick={logout}><LogOut size={18}/></button></div>
-      </header>
-      <main className="admin-main">
-        <div className="admin-heading"><h1>{current?.name??'Acesso restrito'}</h1><p>{current?.description??'Seu perfil não tem autorização para abrir este módulo.'}</p></div>
-        {logoutError!==undefined&&<ErrorBox error={logoutError} retry={logout}/>}
-        {current?.key==='dashboard'?<Dashboard days={days} change={value=>update('days',value)} revision={revision} open={open}/>:current?<Module section={current.key} viewer={viewer} query={params} set={update} edit={setMutation} revision={revision}/>:null}
-      </main>
+function SideNavigation({close}: {close?: () => void}) {
+  return <>
+    <div className="sidebar-brand"><Brand/>{close && <button className="icon-button drawer-close" aria-label="Fechar menu" onClick={close}><X size={20}/></button>}</div>
+    <div className="sidebar-nav">
+      {groups.map(group => <div className="nav-group" key={group.name}><div className="nav-caption">{group.name}</div>{group.items.map(({to, name, icon: Icon}) => <NavLink key={to} to={to} end={to === '/'} onClick={close}><Icon size={19} strokeWidth={1.8}/><span>{name}</span></NavLink>)}</div>)}
     </div>
-    {menu&&<Dialog title="Menu administrativo" close={()=>setMenu(false)}>{nav}</Dialog>}
-    {search&&<Dialog title="Pesquisar" close={()=>{setSearch(false);setSearchText('')}}>
-      <form className="search-form admin-form" onSubmit={openPeople}><label>Pesquise módulos ou contas<input autoFocus value={searchText} onChange={e=>setSearchText(e.target.value)} placeholder="Ex. moderação, nome ou ID" maxLength={100}/></label>{permitted(viewer,'users:account:read')&&<button className="admin-button" disabled={!searchText.trim()}>Buscar contas</button>}</form>
-      <div className="search-results">{available.filter(i=>i.name.toLocaleLowerCase('pt-BR').includes(searchText.toLocaleLowerCase('pt-BR'))).map(({key,name,icon:Icon})=><button className="admin-button" onClick={()=>open(key)} key={key}><Icon size={16}/>{name}</button>)}</div>
-    </Dialog>}
-    {mutation&&<MutationForm mutation={mutation} close={()=>setMutation(undefined)} done={response=>{
-      setMutation(undefined);setRevision(v=>v+1);setNotice('Alteração registrada na auditoria.')
-      if(response&&typeof response==='object'&&'invitation' in response&&'expires_at' in response){
-        setInvite({link:location.origin+'/#invite='+String(response.invitation),expires_at:String(response.expires_at)})
-      }
-    }}/>}
-    {invite&&<Dialog title="Convite criado" close={()=>setInvite(undefined)}>
-      <p className="muted">Use um canal privado para entregar o link ao destinatário. O convite vence em {shortDate(invite.expires_at)}.</p>
-      <div className="admin-form"><label>Link de uso único<input readOnly value={invite.link} onFocus={e=>e.currentTarget.select()}/></label></div>
-    </Dialog>}
-    {notice&&<div role="status" className="admin-toast"><BadgeCheck size={18}/>{notice}</div>}
+    <div className="sidebar-footer">
+      <NavLink to="/subscription" onClick={close} className="premium-nav"><span><Crown size={17}/></span><div><strong>SportLife Premium</strong><small>Conheça o plano</small></div></NavLink>
+      <NavLink to="/account" onClick={close} className="settings-nav"><LogIn size={19} strokeWidth={1.8}/>Minha conta</NavLink>
+      <NavLink to="/settings" onClick={close} className="settings-nav"><Settings size={19} strokeWidth={1.8}/>Configurações</NavLink>
+    </div>
+  </>
+}
+
+function MobileTabs() {
+  const [home, community, clubs, profile] = groups[0].items
+  const tabs = [
+    home,
+    {...community, name: 'Feed da comunidade', label: 'Feed'},
+    {to: '/workout', name: 'Gravar atividade', label: 'Gravar', icon: Plus},
+    clubs,
+    {...profile, label: 'Perfil'},
+  ]
+  return <nav className="mobile-tabs" aria-label="Atalhos principais">{tabs.map(({to, name, icon: Icon, ...tab}) =>
+    <NavLink key={to} to={to} end={to === '/'} aria-label={name} className={to === '/workout' ? 'mobile-add' : undefined}>
+      <span className={to === '/workout' ? 'mobile-tab-icon glow-primary' : 'mobile-tab-icon'}><Icon size={21} aria-hidden="true"/></span>
+      <span className="mobile-tab-label">{'label' in tab ? tab.label : name}</span>
+    </NavLink>
+  )}</nav>
+}
+
+function Layout() {
+  const premium=usePremiumAccess()==='premium'
+  const {state} = useSport()
+  const {pathname, key} = useLocation()
+  const navigation = useNavigationType()
+  const [mobile, setMobile] = useState(false)
+  const drawer = useRef<HTMLDialogElement>(null)
+  const main = useRef<HTMLElement>(null)
+  const previous = useRef(key)
+  const positions = useRef(new Map<string, number>())
+
+  function closeMenu() {
+    if (drawer.current?.open) {
+      drawer.current.close()
+      setMobile(false)
+    }
+  }
+  function openMenu() {
+    drawer.current?.showModal()
+    drawer.current?.querySelector<HTMLButtonElement>('.drawer-close')?.focus()
+    setMobile(true)
+  }
+  const section = '/' + pathname.split('/')[1]
+  const title = labels[section] ?? 'SportLife'
+  const unread = state.notices.filter(n => !n.read).length
+  const initials = state.settings.name.split(/\s+/).map(x => x.at(0)).filter(Boolean).slice(0,2).join('').toUpperCase() || 'SL'
+  useLayoutEffect(() => {
+    closeMenu()
+    if (previous.current !== key) {
+      main.current?.focus({preventScroll:true})
+      window.scrollTo({top:navigation === 'POP' ? positions.current.get(key) ?? 0 : 0, behavior:'instant'})
+      previous.current = key
+    }
+    const store = () => {
+      const history = positions.current
+      history.delete(key)
+      history.set(key, window.scrollY)
+      if (history.size > 40) history.delete(history.keys().next().value!)
+    }
+    window.addEventListener('scroll', store, {passive:true})
+    return () => window.removeEventListener('scroll', store)
+  }, [key, navigation])
+  useEffect(() => {
+    const restoration = window.history.scrollRestoration
+    window.history.scrollRestoration = 'manual'
+    const compact = window.matchMedia('(max-width: 900px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse)')
+    const closeOnDesktop = (event: MediaQueryListEvent) => {
+      if (!event.matches) closeMenu()
+    }
+    compact.addEventListener('change', closeOnDesktop)
+    return () => {
+      compact.removeEventListener('change', closeOnDesktop)
+      window.history.scrollRestoration = restoration
+    }
+  }, [])
+  return <div className={`shell mobile-nav-${state.settings.nav}`}>
+    <a className="skip-link" href="#main" onClick={event => {event.preventDefault(); document.getElementById('main')?.focus()}}>Ir para o conteúdo</a>
+    <aside className="sidebar" aria-label="Navegação principal"><SideNavigation/></aside>
+    <dialog ref={drawer} id="mobile-drawer" className="drawer" aria-label="Menu SportLife" onClose={() => setMobile(false)} onClick={event => {if (event.target === event.currentTarget) closeMenu()}}>
+      <nav className="drawer-content" aria-label="Navegação do SportLife"><SideNavigation close={closeMenu}/></nav>
+    </dialog>
+    <div className="main-column">
+      <div className="navigation-chrome">
+        <header className="topbar">
+          <div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Abrir menu" aria-expanded={mobile} aria-controls="mobile-drawer" aria-haspopup="dialog" onClick={openMenu}><Menu size={22}/></button><div className="mobile-brand"><Brand compact/></div><div className="breadcrumb"><LayoutGrid size={17} aria-hidden="true"/><span>Painel</span><b aria-hidden="true">/</b><strong>{title}</strong></div></div>
+          <div className="topbar-actions"><Link className="button secondary top-record" to="/workout"><Plus size={17}/>Gravar</Link>{!pages && <span className="demo-label" title="Os dados desta demonstração ficam neste navegador">Demonstração</span>}<Link className="icon-button notification-button" to="/notifications" title="Notificações" aria-label={unread ? `Notificações, ${unread} {unread === 1 ? 'não lida' : 'não lidas'}` : 'Notificações'}><Bell size={21}/>{unread > 0 && <span className="notification-dot"/>}</Link><span className="top-divider"/><Link className="user-link" to="/profile"><ProfileAvatar initials={initials}/><span className="user-text"><strong>{state.settings.name}</strong><small>{premium?'Plano Premium':'Plano Gratuito'}</small></span><ChevronDown size={14} aria-hidden="true"/></Link></div>
+        </header>
+        <MobileTabs/>
+      </div>
+      <main ref={main} id="main" className="main-content" tabIndex={-1}><Boundary key={key}><Outlet/></Boundary></main>
+    </div>
   </div>
 }
 
-export function AdminApp(){
+const FirebaseSession = lazy(() => import('./firebase-session'))
+const pages = import.meta.env.MODE === 'github-pages'
+
+export function App() {
   useMobileKeyboard()
-  const [viewer,setViewer]=useState<Viewer>()
-  const [loading,setLoading]=useState(true)
-  useEffect(()=>{
-    let canceled=false
-    const ended=()=>setViewer(undefined)
-    window.addEventListener('admin-session-ended',ended)
-    if(new URLSearchParams(location.hash.slice(1)).has('invite')){
-      setLoading(false)
-      return ()=>window.removeEventListener('admin-session-ended',ended)
-    }
-    refresh().then(()=>api<Viewer>('/me')).then(value=>{if(!canceled)setViewer(value)}).catch(()=>setAccess('')).finally(()=>{if(!canceled)setLoading(false)})
-    return ()=>{canceled=true;window.removeEventListener('admin-session-ended',ended)}
-  },[])
-  if(loading)return <main className="login-loading"><Brand/><Loading label="Verificando a sessão administrativa…"/></main>
-  return viewer?<Workspace viewer={viewer} onLogout={()=>setViewer(undefined)}/>:<Login onLogin={setViewer}/>
+  const Router = location.protocol === 'file:' || import.meta.env.MODE === 'github-pages' ? HashRouter : BrowserRouter
+  const content = <ScheduleProvider><PremiumAccessProvider><Routes>
+    <Route element={<Layout/>}>
+      <Route index element={<Dashboard/>}/>
+      <Route path="workout" element={<WorkoutPage/>}/>
+      <Route path="history" element={<HistoryPage/>}/>
+      <Route path="history/:id" element={<WorkoutDetail/>}/>
+      <Route path="records" element={<RecordsPage/>}/>
+      <Route path="wellness" element={<WellnessPage/>}/>
+      <Route path="goals" element={<GoalsPage/>}/>
+      <Route path="medals" element={<MedalsPage/>}/>
+      <Route path="community" element={<CommunityPage/>}/>
+      <Route path="clubs" element={<ClubsPage/>}/>
+      <Route path="clubs/:id" element={<ClubDetail/>}/>
+      <Route path="challenges" element={<ChallengesPage/>}/>
+      <Route path="profile" element={<ProfilePage/>}/>
+      <Route path="profile/:name" element={<ProfilePage/>}/>
+      <Route path="settings" element={<SettingsPage/>}/>
+      <Route path="notifications" element={<NotificationsPage/>}/>
+      <Route path="subscription" element={<SubscriptionPage/>}/>
+      <Route path="recipes" element={<PremiumPage kind="nutrition" title="Nutrição e receitas">{data=><RecipesPage {...data}/>}</PremiumPage>}/>
+      <Route path="meal-plans" element={<PremiumPage kind="nutrition" title="Planos alimentares">{data=><MealPlansPage foods={data.foods}/>}</PremiumPage>}/>
+      <Route path="shopping-list" element={<ShoppingPage/>}/>
+      <Route path="training-plans" element={<PremiumPage kind="training" title="Planos de treino">{data=><TrainingPage {...data}/>}</PremiumPage>}/>
+      <Route path="schedule" element={<SchedulePage/>}/>
+      <Route path="stretching" element={<StretchingPage/>}/>
+      <Route path="saved" element={<SavedPage/>}/>
+      <Route path="*" element={<Empty icon={CircleHelp} title="Página indisponível" action={<Link className="button primary" to="/">Voltar ao início</Link>}/>}/>
+    </Route>
+    <Route path="login" element={<AuthPage mode="login"/>}/>
+    <Route path="register" element={<AuthPage mode="register"/>}/>
+    <Route path="verify-email" element={<AuthPage mode="verify"/>}/>
+    <Route path="reset-password" element={<AuthPage mode="reset"/>}/>
+    <Route path="onboarding" element={<AuthPage mode="onboarding"/>}/>
+    <Route path="account" element={<AccountPage/>}/>
+    <Route path="delete-account" element={<AccountDeletionPage/>}/>
+    <Route path="api/staff-panel/view" element={<StaffPanelPage/>}/>
+    <Route path="account/wellness" element={<AccountWellness/>}/>
+    <Route path="account/workout" element={<AccountWorkoutRecorder/>}/>
+    <Route path="account/workouts/:id" element={<AccountWorkoutDetail/>}/>
+  </Routes></PremiumAccessProvider></ScheduleProvider>
+  return <Router><Boundary>{pages
+    ? <Suspense fallback={<p role="status">Carregando conta…</p>}><FirebaseSession>{content}</FirebaseSession></Suspense>
+    : <SportProvider>{content}</SportProvider>}</Boundary></Router>
 }
 
-const root = document.getElementById('admin-root')
-if (root) createRoot(root).render(<BrowserRouter><AdminApp/></BrowserRouter>)
+const root = document.getElementById('root')
+if (root) createRoot(root).render(<App/>)
+
+if (import.meta.env.PROD && location.protocol !== 'file:' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => {}) })
+}

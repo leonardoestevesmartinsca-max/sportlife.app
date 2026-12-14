@@ -32,7 +32,7 @@ const noticeText: Record<AuthNotice, string> = {
   verified: 'E-mail confirmado. Entre para acessar sua conta.',
 }
 
-function ProfileFields({profile, required}: {profile?: AccountProfile; required: boolean}) {
+export function ProfileFields({profile, required}: {profile?: AccountProfile; required: boolean}) {
   const [source, setSource] = useState(profile?.discovery_source ?? '')
   return <>
     <label>Nome<input name="name" autoComplete="name" maxLength={60} defaultValue={profile?.display_name} required/></label>
@@ -53,7 +53,7 @@ function ProfileFields({profile, required}: {profile?: AccountProfile; required:
   </>
 }
 
-function profileValues(form: FormData) {
+export function profileValues(form: FormData) {
   const source = String(form.get('discovery_source') ?? '')
   const sex = String(form.get('sex') ?? '')
   const height = String(form.get('height_cm') ?? '')

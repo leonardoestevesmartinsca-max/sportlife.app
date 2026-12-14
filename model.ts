@@ -27,7 +27,7 @@ export type Meal = { id: string; title: string; time: string; items: MealItem[] 
 export type MealPlan = { id: string; title: string; meals: Meal[]; archived?: boolean }
 export type Notice = { id: string; title: string; description: string; to: string; read?: boolean }
 export type Saved = { id: string; type: 'Post' | 'Clube' | 'Plano' | 'Receita' | 'Alongamento' }
-export type Settings = { name: string; zone: string; private: boolean; waterTarget: number; healthSleepGoal:number; healthBodyModel:string; healthConsent: boolean; consentEvents: { time: string; accepted: boolean; version: string }[]; audio: boolean; vibration: boolean; notifications: boolean; nav: 'bottom' | 'top'; profileWeightKg: number | null }
+export type Settings = { registered?:boolean; photo?:string; name: string; zone: string; private: boolean; waterTarget: number; healthSleepGoal:number; healthBodyModel:string; healthConsent: boolean; consentEvents: { time: string; accepted: boolean; version: string }[]; audio: boolean; vibration: boolean; notifications: boolean; nav: 'bottom' | 'top'; profileWeightKg: number | null }
 export type State = {
   settings: Settings; workouts: Workout[]; water: Log[]; checkins: Checkin[]; goals: Goal[]; posts: Post[]; clubs: Club[]; events: ClubEvent[];
   schedule: ScheduleItem[]; shopping: ShoppingItem[]; meals: MealPlan[]; activeMeal: string; notices: Notice[];
@@ -63,11 +63,11 @@ export function initialState(demo = true): State {
     checkins: [],
     goals: demo ? [{id: 'goal1', title: 'Correr 30 km no mês', sport: 'Corrida', start: day(-16), end: day(14), km: 30, count: 0, minutes: 0}] : [],
     posts: demo ? [
-      {id: 'p1', author: 'Lucas Almeida', initials: 'LA', date: day() + 'T10:30:00Z', text: 'A melhor parte de correr cedo é ter o parque só para a gente. Mais 8 km para a conta!', likes: 24, comments: [{id: 'c1', author: 'Fernanda Lima', text: 'Bora marcar o próximo treino!'}], color: 'violet', image: '/assets/route.webp'},
+      {id: 'p1', author: 'Lucas Almeida', initials: 'LA', date: day() + 'T10:30:00Z', text: 'A melhor parte de correr cedo é ter o parque só para a gente. Mais 8 km para a conta!', likes: 24, comments: [{id: 'c1', author: 'Fernanda Lima', text: 'Bora marcar o próximo treino!'}], color: 'violet', image: import.meta.env.BASE_URL + 'assets/route.webp'},
       {id: 'p2', author: 'Fernanda Lima', initials: 'FL', date: day(-1) + 'T20:30:00Z', text: 'Pedal em grupo hoje cedo. Marcamos a próxima saída para sábado.', likes: 18, comments: [], color: 'amber'},
     ] : [],
     clubs: demo ? [
-      {id: 'club1', name: 'Corre Junto SP', sport: 'Corrida', city: 'São Paulo, SP', description: 'Treinos coletivos para todos os ritmos, com encontros aos sábados no parque.', members: 128, image: '/assets/route.webp'},
+      {id: 'club1', name: 'Corre Junto SP', sport: 'Corrida', city: 'São Paulo, SP', description: 'Treinos coletivos para todos os ritmos, com encontros aos sábados no parque.', members: 128, image: import.meta.env.BASE_URL + 'assets/route.webp'},
       {id: 'club2', name: 'Pedal Urbano', sport: 'Ciclismo', city: 'São Paulo, SP', description: 'Encontros para pedalar pela cidade e descobrir novos trajetos em grupo.', members: 84},
       {id: 'club3', name: 'Clube Águas Abertas', sport: 'Natação', city: 'Santos, SP', description: 'Grupo fechado de prática e troca de experiências de natação.', members: 36, closed: true},
     ] : [],

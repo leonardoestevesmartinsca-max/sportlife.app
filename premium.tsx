@@ -38,6 +38,7 @@ export function PremiumAccessProvider({children}:{children:ReactNode}) {
   const [access,setAccess]=useState<Access>(location.protocol==='file:'?'unavailable':'loading')
 
   useEffect(()=>{
+    if (import.meta.env.MODE==='github-pages') { setAccess('free'); return }
     if (location.protocol==='file:') return
     let request:AbortController|undefined
     function check() {

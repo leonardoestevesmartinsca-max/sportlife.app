@@ -251,7 +251,7 @@ export function SchedulePage() {
       {state.mode==='account' ? <SchedulePush push={state.snapshot.push}/> :
         <section className="panel agenda-push">
           <div className="caption-icon"><span className="icon-tile rose"><CalendarDays size={18}/></span><div>
-            <h2>Agenda deste dispositivo</h2><p>As sessões ficam neste navegador. Lembretes com o app fechado exigem uma conta conectada ao servidor.</p>
+            <h2>{import.meta.env.MODE==='github-pages' ? 'Agenda da conta' : 'Agenda deste dispositivo'}</h2><p>Lembretes com o app fechado exigem o serviço de notificações.</p>
           </div></div>
           {state.signIn && <Link className="button secondary" to="/login">Entrar na conta</Link>}
         </section>}

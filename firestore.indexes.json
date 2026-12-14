@@ -170,6 +170,11 @@
       "collectionGroup": "sportlife_workout_points",
       "fieldPath": "points",
       "indexes": []
+    },
+    {
+      "collectionGroup": "entries",
+      "fieldPath": "content",
+      "indexes": []
     }
   ]
 }

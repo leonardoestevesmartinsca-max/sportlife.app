@@ -1,3 +1,4 @@
+import {useCloudProfile} from './store'
 import { Camera } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react'
 import { compressedPhoto, photoAccept } from './image-upload'
@@ -38,14 +39,18 @@ export function clearProfilePhoto() {
 }
 
 export function ProfileAvatar({initials, large=false}: {initials:string;large?:boolean}) {
-  const photo = useSyncExternalStore(subscribe,readPhoto)
+  const local = useSyncExternalStore(subscribe,readPhoto)
+  const account = useCloudProfile()
+  const photo = account ? account.state.settings.photo : local
   return <span className={large ? 'avatar large' : 'avatar'} aria-hidden="true">
     {photo ? <img className="profile-avatar-image" src={photo} alt=""/> : initials}
   </span>
 }
 
 export function ProfilePhotoEditor() {
-  const photo = useSyncExternalStore(subscribe,readPhoto)
+  const local = useSyncExternalStore(subscribe,readPhoto)
+  const account = useCloudProfile()
+  const photo = account ? account.state.settings.photo : local
   const input = useRef<HTMLInputElement>(null)
   const request = useRef<AbortController>()
   const [busy,setBusy] = useState(false)
@@ -66,8 +71,9 @@ export function ProfilePhotoEditor() {
     try {
       const value = await compressedPhoto(file,'profile')
       if (!controller.signal.aborted) {
-        savePhoto(value)
-        setMessage('Foto de perfil salva neste navegador.')
+        if (account) account.change(current=>({...current,settings:{...current.settings,photo:value}}))
+        else savePhoto(value)
+        setMessage(account?'Foto de perfil atualizada.':'Foto de perfil salva neste navegador.')
       }
     } catch (issue) {
       if (!controller.signal.aborted) {

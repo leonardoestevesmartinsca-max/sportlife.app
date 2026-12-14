@@ -1,3 +1,13 @@
+# SportLife no GitHub Pages
+
+Use Node 24, execute `npm ci` e depois `npm run build:pages`. Publique o conteúdo de `pages-dist/` na raiz do GitHub Pages, com o index.html junto de assets/. Para instalar a PWA, abra o endereço HTTPS do Pages. A versão portátil SportLife.html é uma demonstração independente.
+
+A versão Pages usa Firebase Authentication por e-mail, confirmação de endereço e recuperação de senha. Cada atleta tem documentos privados em `sportlife_private_v1/{uid}/entries`. A sincronização começa após a verificação de e-mail. Os dados de exemplo do navegador ficam separados. No mesmo registro, a última gravação prevalece. Em dispositivo compartilhado, saia da conta e limpe os dados do site para remover o cache local.
+
+A versão Pages mantém registros pessoais e não publica informações entre atletas. Contas do servidor Express têm autenticação e armazenamento próprios. A administração, assinatura Premium, notificações agendadas e serviços compartilhados precisam do servidor. Não use suas credenciais administrativas no aplicativo web. O JSON de inicialização contém apenas configuração pública do SDK.
+
+## Edição com servidor Express
+
 # SportLife
 
 O SportLife tem uma demonstração web responsiva em pt-BR e uma API Express com Cloud Firestore. A demonstração abre com uma atleta fictícia e permite explorar os módulos, gravar com GPS em primeiro plano ou sem trajeto e editar registros. O GPS do aparelho desenha o percurso sobre o mapa e o histórico reabre o trajeto salvo. Se a imagem falhar, o SportLife tenta exibir o mapa de ruas e mantém o traçado capturado. Os dados da demonstração ficam no navegador. A área de conta, acessível em `/login` com a API local, usa banco e sessões próprios.

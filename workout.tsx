@@ -124,10 +124,11 @@ function useRestTimer() {
 }
 
 export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id' | 'weight_kg'>}) {
-  const {state, change, message, saveWorkout} = useSport()
+  const {state, change, message, saveWorkout, cloudUid} = useSport()
   const navigate = useNavigate()
   const accountId = account?.user_id
-  const recoveryKey = accountId ? accountCheckpointKey(accountId) : checkpointKey
+  const owner = accountId || cloudUid
+  const recoveryKey = owner ? accountCheckpointKey(owner) : checkpointKey
   const [session, setSession] = useState(() => restore(recoveryKey))
   const [sport, setSport] = useState<Sport>(session?.sport ?? 'Corrida')
   const portable = location.protocol === 'file:'

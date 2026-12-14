@@ -1,0 +1,166 @@
+import {useEffect, useState, type ReactNode, type FormEvent} from 'react'
+import {initializeApp} from '@firebase/app'
+import {getAuth, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  sendEmailVerification, sendPasswordResetEmail, type User} from '@firebase/auth'
+import {collection, doc, initializeFirestore, onSnapshot, writeBatch, persistentLocalCache, persistentMultipleTabManager} from '@firebase/firestore'
+import {Link, Navigate, useLocation} from 'react-router-dom'
+import {Brand} from './brand'
+import {ProfileFields, profileValues} from './auth'
+import {initialState, type State} from './model'
+import {SportProvider} from './store'
+import config from './firebase-web.json'
+
+const app = initializeApp(config)
+const auth = getAuth(app)
+auth.languageCode = 'pt-BR'
+const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({tabManager:persistentMultipleTabManager()}),
+  experimentalAutoDetectLongPolling:true
+})
+
+function Card({children}:{children:ReactNode}) {
+  return <main className="auth-layout"><Brand/><section className="panel roomy stack">{children}</section></main>
+}
+
+function Login({user}:{user:User|null}) {
+  const [mode,setMode]=useState<'login'|'register'|'reset'>('login')
+  const [notice,setNotice]=useState('')
+  const [busy,setBusy]=useState(false)
+  async function run(action:()=>Promise<void>) {
+    setBusy(true)
+    setNotice('')
+    try { await action() }
+    catch (e) {
+      const code=(e as {code?:string}).code
+      setNotice(code==='auth/network-request-failed' ? 'Confira sua conexão e tente novamente.' :
+        code==='auth/too-many-requests' ? 'Aguarde alguns minutos antes de tentar novamente.' :
+        code==='auth/invalid-credential' ? 'Confira o e-mail e a senha.' :
+        'Não foi possível concluir. Confira os dados ou tente recuperar a senha.')
+    } finally { setBusy(false) }
+  }
+  function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data=new FormData(event.currentTarget)
+    const email=String(data.get('email')).trim()
+    const password=String(data.get('password'))
+    void run(async()=>{
+      if(mode==='register'){
+        const result=await createUserWithEmailAndPassword(auth,email,password)
+        await sendEmailVerification(result.user)
+      } else if(mode==='reset'){
+        await sendPasswordResetEmail(auth,email)
+        setNotice('Se houver uma conta com esse e-mail, você receberá as instruções para trocar a senha.')
+      } else await signInWithEmailAndPassword(auth,email,password)
+    })
+  }
+  const title={login:'Entrar',register:'Criar conta',reset:'Recuperar senha'}[mode]
+  if(user) return <Card><h1>Confirme seu e-mail</h1><p>Abra o link enviado para {user.email} e volte aqui.</p>
+    <button className="button primary" disabled={busy} onClick={()=>run(async()=>{
+      await user.reload()
+      if (!user.emailVerified) return setNotice('A confirmação ainda está pendente.')
+      await user.getIdToken(true)
+      location.reload()
+    })}>Já confirmei</button>
+    <button className="button secondary" disabled={busy} onClick={()=>run(async()=>{await sendEmailVerification(user);setNotice('Link enviado.')})}>Reenviar link</button>
+    <button className="text-button" onClick={()=>signOut(auth)}>Sair</button><p role="status">{notice}</p></Card>
+  return <Card><h1>{title}</h1><form className="auth-form stack" onSubmit={submit}>
+    <label>E-mail<input type="email" name="email" autoComplete="email" required/></label>
+    {mode!=='reset' && <label>Senha<input name="password" type="password" required minLength={mode==='register'?15:1} autoComplete={mode==='login'?'current-password':'new-password'}/>
+      {mode==='register' && <small>Use pelo menos 15 caracteres.</small>}</label>}
+    <button className="button primary" disabled={busy}>{busy?'Aguarde…':title}</button></form>
+    {notice && <p role="status">{notice}</p>}
+    {mode==='login' ? <><button className="button secondary" onClick={()=>{setMode('register');setNotice('')}}>Criar conta</button>
+      <button className="text-button" onClick={()=>{setMode('reset');setNotice('')}}>Esqueci minha senha</button></> :
+      <button className="text-button" onClick={()=>{setMode('login');setNotice('')}}>Voltar ao login</button>}</Card>
+}
+
+// Each record has its own path so edits to different activities never replace one another.
+function entries(state:State) {
+  const result=new Map<string,string>()
+  for(const [name,value] of Object.entries(state)) {
+    const rows=Array.isArray(value)?value:[value]
+    for(const row of rows){
+      const identity=name==='saved' && typeof row==='object' && 'type' in row ? row.type+'-'+row.id :
+        typeof row==='object' && 'id' in row ? row.id :
+        typeof row==='object' && 'day' in row ? row.day : row
+      const id=Array.isArray(value)?encodeURIComponent(String(identity)).replace(/[!'()*.~]/g,c=>'%'+c.charCodeAt(0).toString(16)):'value'
+      const json=JSON.stringify(row)
+      const parts=json.match(/[\s\S]{1,140000}/gu) || []
+      for(let index=0;index<parts.length;index++)
+        result.set(name+'_'+id+'_'+String(index).padStart(5,'0'),parts[index])
+    }
+  }
+  return result
+}
+
+function decode(values:Map<string,string>) {
+  const state=initialState(false)
+  const rows=new Map<string,string>()
+  for(const [key,content] of [...values].sort(([a],[b])=>a<b?-1:1)){
+    const id=key.slice(0,key.lastIndexOf('_'))
+    rows.set(id,(rows.get(id)??'')+content)
+  }
+  for(const [id,content] of rows){
+    const key=id.split('_')[0] as keyof State
+    if(!Object.hasOwn(state,key)) continue
+    const row=JSON.parse(content)
+    const target=state[key]
+    if(Array.isArray(target)) (target as unknown[]).push(row)
+    else Object.assign(state,{[key]:row})
+  }
+  state.workouts.sort((a,b)=>b.date.localeCompare(a.date))
+  return state
+}
+
+function PrivateData({user,children}:{user:User;children:ReactNode}) {
+  const {pathname}=useLocation()
+  const [state,setState]=useState<State>()
+  const [problem,setProblem]=useState(false)
+  const [pending,setPending]=useState(false)
+  const [offline,setOffline]=useState(false)
+  const ref=collection(db,'sportlife_private_v1',user.uid,'entries')
+  useEffect(()=>{
+    const values=new Map<string,string>()
+    return onSnapshot(ref,{includeMetadataChanges:true},snapshot=>{
+      for(const change of snapshot.docChanges()){
+        if(change.type==='removed') values.delete(change.doc.id)
+        else values.set(change.doc.id,change.doc.data().content)
+      }
+      setOffline(snapshot.metadata.fromCache)
+      setPending(snapshot.metadata.hasPendingWrites)
+      if(snapshot.metadata.fromCache && !values.has('settings_value_00000')) return
+      try {setState(decode(values))} catch {setProblem(true)}
+    },()=>setProblem(true))
+  },[user.uid])
+  function save(before:State,after:State){
+    const prior=entries(before)
+    const next=entries(after)
+    const batch=writeBatch(db)
+    for(const [key,content] of next) if(prior.get(key)!==content)
+      batch.set(doc(ref,key),{content})
+    for(const key of prior.keys()) if(!next.has(key)) batch.delete(doc(ref,key))
+    void batch.commit().catch(()=>setProblem(true))
+  }
+  const exit=<button className="button secondary" onClick={()=>signOut(auth)}>Sair da conta</button>
+  if(problem) return <Card><h1>Falha na sincronização</h1><p>Confira sua conexão e tente novamente. A última alteração pode não ter sido salva.</p><button className="button primary" onClick={()=>location.reload()}>Recarregar</button>{exit}</Card>
+  if(!state) return <Card><p role="status">{offline?'Aguardando conexão com o Firebase…':'Carregando seus dados…'}</p>{exit}</Card>
+  if(!state.settings.registered) return <Card><h1>Complete seu perfil</h1><form className="stack" onSubmit={e=>{
+    e.preventDefault()
+    const details=profileValues(new FormData(e.currentTarget))
+    if(!details.name) return
+    save(state,{...state,settings:{...state.settings,...details,registered:true,profileWeightKg:details.weight_kg}})
+  }}><ProfileFields required/><button className="button primary" disabled={pending}>Salvar perfil</button></form>{exit}</Card>
+  if(pathname==='/account') return <Card><h1>Minha conta</h1><p>{user.email}</p><Link className="button primary" to="/settings">Editar perfil</Link><Link className="button secondary" to="/">Início</Link>{exit}</Card>
+  if(pathname.startsWith('/account/') || ['/login','/register','/reset-password','/verify-email','/onboarding','/delete-account','/api/staff-panel/view'].includes(pathname)) return <Navigate to="/" replace/>
+  return <SportProvider cloud={{uid:user.uid,state,save}}>
+    {(offline||pending) && <div className="offline" role="status">{offline?'Sem conexão com o Firebase. Alterações aguardam sincronização.':'Sincronizando…'}</div>}
+    {children}
+  </SportProvider>
+}
+
+export default function FirebaseSession({children}:{children:ReactNode}) {
+  const [user,setUser]=useState<User|null>()
+  useEffect(()=>onAuthStateChanged(auth,setUser),[])
+  if(user===undefined) return <Card><p role="status">Verificando sua conta…</p></Card>
+  return user?.emailVerified ? <PrivateData key={user.uid} user={user}>{children}</PrivateData> : <Login user={user}/>
+}

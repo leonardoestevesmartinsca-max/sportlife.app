@@ -15,9 +15,13 @@
     "admin:link-athlete": "node --env-file-if-exists=.env backend/admin/link-athlete.mjs",
     "test:integration": "node --test tests/firestore.integration.mjs",
     "security:check": "node scripts/security/source-check.mjs && node scripts/security/static-analysis.mjs && npm audit --audit-level=high",
-    "security:sbom": "npm sbom --sbom-format=cyclonedx"
+    "security:sbom": "npm sbom --sbom-format=cyclonedx",
+    "build:pages": "tsc --noEmit && node scripts/build-github-pages.mjs"
   },
   "dependencies": {
+    "@firebase/app": "0.16.8",
+    "@firebase/auth": "1.13.12",
+    "@firebase/firestore": "4.21.0",
     "@google-cloud/firestore": "9.4.1",
     "express": "^4.21.2",
     "express-rate-limit": "8.7.5",

@@ -5,6 +5,7 @@ export class AccountRequestError extends Error {
 }
 
 export async function accountRequest<T>(path:string,method:'GET'|'POST'|'PATCH'|'DELETE'='GET',payload?:unknown,signal?:AbortSignal):Promise<T>{
+  if (import.meta.env.MODE === 'github-pages') throw new AccountRequestError('A conta online está indisponível nesta versão do GitHub Pages.',503)
   const response=await fetch('/api/'+path,{method,credentials:'same-origin',redirect:'error',signal,
     headers:payload===undefined?{}:{'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)})
   if(!response.headers.get('content-type')?.includes('application/json'))throw new AccountRequestError('A área de conta está indisponível nesta demonstração.',response.status)

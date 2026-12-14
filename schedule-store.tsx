@@ -22,6 +22,7 @@ export class ScheduleError extends Error {
 }
 
 export async function scheduleRequest<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  if (import.meta.env.MODE === 'github-pages') throw new ScheduleError('A agenda está disponível neste aparelho.',503,undefined,false)
   const response = await fetch('/api/'+path, {
     method, credentials:'same-origin', redirect:'error', signal,
     headers:body === undefined ? {} : {'Content-Type':'application/json'},
@@ -57,10 +58,10 @@ const buildMode:State = {mode:'device',signIn:false}
 export function ScheduleProvider({children}: {children:ReactNode}) {
   const {state:local,change,today} = useSport()
   const {pathname} = useLocation()
-  const [state,setState] = useState<State>(() => location.protocol==='file:' ? buildMode : {mode:'loading'})
+  const [state,setState] = useState<State>(() => (location.protocol==='file:' || import.meta.env.MODE==='github-pages') ? buildMode : {mode:'loading'})
   const reading = useRef<AbortController | null>(null)
   const refresh = useCallback(async () => {
-    if (location.protocol==='file:') return
+    if ((location.protocol==='file:' || import.meta.env.MODE==='github-pages')) return
     reading.current?.abort()
     const controller = new AbortController()
     reading.current = controller
