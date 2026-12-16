@@ -1,10 +1,8 @@
 # SportLife no GitHub Pages
 
-Use Node 24, execute `npm ci` e depois `npm run build:pages`. Publique o conteúdo de `pages-dist/` na raiz do GitHub Pages, com o index.html junto de assets/. Para instalar a PWA, abra o endereço HTTPS do Pages. A versão portátil SportLife.html é uma demonstração independente.
+O site publicado na raiz deste repositório é o SportLife 1.0.0+build.001. O GitHub Pages usa a branch `main`, pasta `/`. Este commit atualiza o site sem publicar as regras do Firestore no Firebase. Para ativar clubes e publicações, revise e publique `firestore.rules` no projeto Firebase indicado em `.firebaserc`. As instruções e evidências estão em `SportLife-Suporte-1.0.0-001.zip`.
 
-A versão Pages usa Firebase Authentication por e-mail, confirmação de endereço e recuperação de senha. Cada atleta tem documentos privados em `sportlife_private_v1/{uid}/entries`. A sincronização começa após a verificação de e-mail. Os dados de exemplo do navegador ficam separados. No mesmo registro, a última gravação prevalece. Em dispositivo compartilhado, saia da conta e limpe os dados do site para remover o cache local.
-
-A versão Pages mantém registros pessoais e não publica informações entre atletas. Contas do servidor Express têm autenticação e armazenamento próprios. A administração, assinatura Premium, notificações agendadas e serviços compartilhados precisam do servidor. Não use suas credenciais administrativas no aplicativo web. O JSON de inicialização contém apenas configuração pública do SDK.
+`SportLife-Fontes-1.0.0-001.zip` contém a árvore de fontes usada para compilar esta entrega. Extraia em uma pasta separada, instale as dependências com `npm ci` no Node 24 e execute `npm run build:pages`. Publique o conteúdo de `pages-dist/` na raiz. Os arquivos de fonte soltos na raiz são de entregas anteriores e não correspondem a este build. O histórico Git anterior permite recuperar os arquivos do site.
 
 ## Edição com servidor Express
 

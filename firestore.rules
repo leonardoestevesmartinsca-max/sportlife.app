@@ -58,6 +58,113 @@ service cloud.firestore {
         && request.resource.data.content.size() <= 300000;
     }
 
+    // Verified accounts see the directory. Requests and membership are separate.
+    // The directory count changes only with one matching membership in the same commit.
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function validSport(value) {
+      return value in ['Corrida','Caminhada','Ciclismo','Natação','Trilha','Musculação',
+        'Yoga','Pilates','Futebol','Tênis','Dança','Treino funcional'];
+    }
+    function clubPath(id) {
+      return /databases/$(database)/documents/sportlife_clubs/$(id);
+    }
+    function memberPath(id,who) {
+      return /databases/$(database)/documents/sportlife_clubs/$(id)/members/$(who);
+    }
+    function inClub(id) {
+      return verified() && exists(memberPath(id,request.auth.uid));
+    }
+    function clubOwner(id) {
+      return verified() && get(clubPath(id)).data.owner == request.auth.uid;
+    }
+    // A private per-workout index lets the owner retract every published copy.
+    match /sportlife_private_v1/{uid}/shared/{wid} {
+      allow get, delete: if verified() && uid == request.auth.uid;
+      allow create, update: if verified() && uid == request.auth.uid &&
+        request.resource.data.keys().hasOnly(['targets']) &&
+        request.resource.data.targets is list && request.resource.data.targets.size() <= 100;
+    }
+    // Shared records contain only explicitly published summaries. No raw points or profile fields.
+    function validSummary(key) {
+      let d = request.resource.data;
+      let wid = d.workoutId;
+      let user = request.auth.uid;
+      let record = 'workouts_' + wid + '_00000';
+      return d.keys().hasOnly(['workoutId','athlete','completed','sport','distance','seconds','caption','trace','published'])
+        && d.athlete == user && wid is string && wid.matches('[a-zA-Z0-9-]{1,80}') && key == user+'_'+wid
+        && d.completed is int && d.completed > 0 && d.completed <= request.time.toMillis()+60000
+        && d.published == request.time && validSport(d.sport)
+        && d.distance is number && d.distance >= 0 && d.distance <= 1000000
+        && d.seconds is int && d.seconds >= 0 && d.seconds <= 86400
+        && d.caption is string && d.caption.size() <= 600
+        && d.trace is string && d.trace.size() <= 12000 && d.trace.matches('[ML0-9 ,]*')
+        && exists(/databases/$(database)/documents/sportlife_private_v1/$(user)/entries/$(record));
+    }
+    match /sportlife_feed/{key} {
+      allow get: if verified();
+      allow list: if verified() && request.query.limit <= 50;
+      allow create: if verified() && validSummary(key);
+      allow delete: if verified() && resource.data.athlete == request.auth.uid;
+    }
+    match /sportlife_clubs/{id} {
+      function newClub() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['owner','lastMember','count','name','description','city','sport','closed'])
+          && d.owner == request.auth.uid && d.lastMember == request.auth.uid && d.count == 1
+          && id.matches('[a-zA-Z0-9-]{1,80}') && validSport(d.sport) && d.closed is bool
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 70
+          && d.city is string && d.city.size() <= 70
+          && d.description is string && d.description.size() > 0 && d.description.size() <= 280
+          && existsAfter(memberPath(id,request.auth.uid));
+      }
+      function exactCount() {
+        let d = request.resource.data;
+        let who = d.lastMember;
+        let path = memberPath(id,who);
+        return d.diff(resource.data).affectedKeys().hasOnly(['lastMember','count'])
+          && who is string && who.size() <= 128 && (who == request.auth.uid || resource.data.owner == request.auth.uid)
+          && d.count is int && d.count >= 1
+          && ((!exists(path) && existsAfter(path) && d.count == resource.data.count+1)
+            || (exists(path) && !existsAfter(path) && d.count == resource.data.count-1));
+      }
+      allow read: if verified();
+      allow create: if verified() && newClub();
+      allow update: if verified() && exactCount();
+      match /requests/{who} {
+        allow get: if verified() && (request.auth.uid == who || clubOwner(id));
+        allow list: if clubOwner(id);
+        allow create, update: if verified() && request.auth.uid == who && !inClub(id)
+          && get(clubPath(id)).data.closed == true
+          && request.resource.data.keys().hasOnly(['requested']) && request.resource.data.requested == request.time;
+        allow delete: if verified() && (request.auth.uid == who || clubOwner(id));
+      }
+      match /members/{who} {
+        function changesCount(delta) {
+          let after = getAfter(clubPath(id)).data;
+          return after.lastMember == who && after.count == get(clubPath(id)).data.count + delta;
+        }
+        function admission() {
+          let pending = /databases/$(database)/documents/sportlife_clubs/$(id)/requests/$(who);
+          return (!exists(clubPath(id)) && who == request.auth.uid && getAfter(clubPath(id)).data.owner == who)
+            || (exists(clubPath(id)) && changesCount(1) &&
+              ((who == request.auth.uid && get(clubPath(id)).data.closed == false)
+              || (clubOwner(id) && exists(pending) && !existsAfter(pending))));
+        }
+        allow get: if verified() && (who == request.auth.uid || inClub(id));
+        allow list: if inClub(id);
+        allow create: if verified() && request.resource.data.keys().hasOnly(['since'])
+          && request.resource.data.since == request.time && admission();
+        allow delete: if verified() && who == request.auth.uid && !clubOwner(id) && changesCount(-1);
+      }
+      match /activities/{key} {
+        allow read: if inClub(id);
+        allow create: if inClub(id) && validSummary(key);
+        allow delete: if verified() && resource.data.athlete == request.auth.uid;
+      }
+    }
+
     // A API intermedeia toda escrita e o acesso a dados de saúde e administração.
     match /{document=**} {
       allow read, write: if false;
