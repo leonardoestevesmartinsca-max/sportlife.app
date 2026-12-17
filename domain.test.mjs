@@ -15,7 +15,7 @@ describe('motor esportivo', () => {
       point(0,0),point(10,.0004),point(20,.005,1),point(30,.0054,1),
       point(100,.0058,1),point(110,.0062,1),point(111,.04,1),point(120,.041,1,60),
     ])
-    expect(result.distance).toBe(133)
+    expect(result.distance).toBeCloseTo(133.434, 2)
     expect(result.suspicious).toBe(1)
     expect(result.rejected).toBe(2)
     expect(result.sections).toHaveLength(3)
@@ -43,12 +43,12 @@ describe('motor esportivo', () => {
     expect(bestContinuous([a,b],1000)).toBe(300)
     expect(bestContinuous([a,b],2000)).toBeNull()
   })
-  it('conta dias no fuso, sem duplicar atividades e sem manual', () => {
+  it('conta dias no fuso, incluindo sessões manuais sem duplicar dias', () => {
     const examples=[
       {date:'2026-11-25T00:10:00Z',quality:'verified'}, {date:'2026-11-24T23:40:00Z',quality:'verified'},
       {date:'2026-11-23T23:00:00Z',quality:'verified'}, {date:'2026-11-22T12:00:00Z',quality:'manual'},
     ]
-    expect(streakFor(examples,'America/Sao_Paulo','2026-11-24')).toBe(2)
+    expect(streakFor(examples,'America/Sao_Paulo','2026-11-24')).toBe(3)
   })
 })
 describe('calendário e nutrição', () => {

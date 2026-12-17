@@ -86,37 +86,19 @@ function renderMap(sections: Sections, live = true) {
 function map() {return mocks.views[0]}
 function raster() {return map().style!.sources.basemap as RasterSourceSpecification}
 function tileTemplate() {return raster().tiles![0]}
-function switchLayer() {
-  act(() => container.querySelector<HTMLButtonElement>('.satellite-toggle')!.click())
-}
-
-it('espera a localização e usa o Sentinel-2 em São Paulo', () => {
+it('espera a localização e usa ruas do OSM em São Paulo', () => {
   renderMap([])
   expect(mocks.views).toHaveLength(0)
   renderMap([[saoPaulo]])
   expect(container.querySelector('.satellite-surface')?.getAttribute('aria-busy')).toBe('true')
   expect(container.querySelector('.satellite-surface.skeleton-map')).not.toBeNull()
-  expect(tileTemplate()).toContain('s2cloudless_3857')
-  expect(container.textContent).toContain('EOxCloudless')
+  expect(tileTemplate()).toContain('tile.openstreetmap.org')
+  expect(container.textContent).toContain('OpenStreetMap')
   act(() => map().emit('sourcedata', {sourceId: 'basemap', tile: {state: 'loaded'}}))
   expect(container.querySelector('.satellite-surface')?.hasAttribute('aria-busy')).toBe(false)
   expect(container.querySelector('.satellite-surface.skeleton-map')).toBeNull()
-  switchLayer()
-  expect(container.querySelector('.satellite-surface.skeleton-map')).not.toBeNull()
-  expect(tileTemplate()).toBe('https://tile.openstreetmap.org/{z}/{x}/{y}.png')
-  switchLayer()
-  expect(tileTemplate()).toContain('s2cloudless_3857')
-  expect(mocks.views).toHaveLength(1)
-})
-
-it('mantém a imagem no zoom nativo', () => {
-  renderMap([[recife]])
-  expect(tileTemplate()).toContain('tiles.maps.eox.at')
-  expect(raster().maxzoom).toBe(14)
-  expect(map().getZoom()).toBe(13)
-  expect(map().getMaxZoom()).toBe(13)
-  switchLayer()
-  expect(map().getZoom()).toBe(16)
+  expect(container.querySelector('.satellite-toggle')).toBeNull()
+  expect(map().getMaxZoom()).toBe(18)
 })
 
 it.each([
@@ -125,12 +107,12 @@ it.each([
   ['Centro-Oeste', -15.7942, -47.8822],
   ['Sudeste', ...saoPaulo],
   ['Sul', -30.0346, -51.2177],
-] as const)('usa a fonte de satélite original na região %s', (_region, lat, lon) => {
+] as const)('usa somente o mapa de ruas na região %s', (_region, lat, lon) => {
   renderMap([[[lat, lon]]])
-  expect(tileTemplate()).toBe('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg')
-  expect(raster()).toMatchObject({tileSize: 256, maxzoom: 14})
-  expect(map().jumpTo).toHaveBeenCalledWith({center: [lon, lat], zoom: 13})
-  expect(container.textContent).toContain('EOxCloudless')
+  expect(tileTemplate()).toBe('https://tile.openstreetmap.org/{z}/{x}/{y}.png')
+  expect(raster()).toMatchObject({tileSize: 256, maxzoom: 19})
+  expect(map().jumpTo).toHaveBeenCalledWith({center: [lon, lat], zoom: 16})
+  expect(container.textContent).toContain('OpenStreetMap')
 })
 
 it('atualiza o traçado em coordenadas GeoJSON, acompanha o GPS e permite recentralizar', () => {
@@ -154,7 +136,7 @@ it('atualiza o traçado em coordenadas GeoJSON, acompanha o GPS e permite recent
 it('enquadra o percurso salvo e separa os trechos desconectados', () => {
   const segments: Sections = [[[0, 0], [0, 1]], [[1, 3], [2, 4]]]
   renderMap(segments, false)
-  expect(map().fitBounds).toHaveBeenCalledWith(expect.anything(), {padding: 26, maxZoom: 13, animate: false})
+  expect(map().fitBounds).toHaveBeenCalledWith(expect.anything(), {padding: 26, maxZoom: 16, animate: false})
   const source = map().style!.sources.track as GeoJSONSourceSpecification
   expect(source.data).toMatchObject({features: [
     {geometry: {type: 'LineString', coordinates: [[0, 0], [1, 0]]}},
@@ -163,18 +145,15 @@ it('enquadra o percurso salvo e separa os trechos desconectados', () => {
   ]})
 })
 
-it('mostra ruas se o Sentinel-2 falhar e mantém o traçado ao tentar novamente', () => {
+it('mantém o traçado quando a camada falha sem trocar para serviço pago', () => {
   renderMap([[recife]])
   const before = map().style!.sources.track
   act(() => map().emit('idle'))
   expect(tileTemplate()).toContain('tile.openstreetmap.org')
   expect(map().style!.sources.track).toEqual(before)
-  act(() => map().emit('sourcedata', {sourceId: 'basemap', tile: {state: 'loaded'}}))
-  expect(container.textContent).toContain('Imagem indisponível. Exibindo o mapa de ruas.')
-  switchLayer()
-  expect(tileTemplate()).toContain('tiles.maps.eox.at')
-  expect(map().style!.sources.track).toEqual(before)
-  expect(mocks.views).toHaveLength(1)
+  expect(container.textContent).toContain('O mapa está indisponível')
+  act(() => map().emit('sourcedata', {sourceId:'basemap',tile:{state:'loaded'}}))
+  expect(container.textContent).not.toContain('indisponível')
 })
 
 it('mantém o traçado acessível quando não há WebGL', () => {

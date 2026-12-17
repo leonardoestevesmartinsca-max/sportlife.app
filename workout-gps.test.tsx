@@ -76,6 +76,56 @@ describe('gravação por GPS', () => {
     vi.unstubAllGlobals()
   })
 
+  it.each([[true,true],[true,false],[false,true],[false,false]])('SL-05 aplica áudio %s e vibração %s de forma independente', async (audio,vibration)=>{
+    const speak=vi.fn(), vibrate=vi.fn()
+    vi.stubGlobal('speechSynthesis',{speak})
+    vi.stubGlobal('SpeechSynthesisUtterance',class {})
+    Object.defineProperty(navigator,'vibrate',{configurable:true,value:vibrate})
+    localStorage.setItem('sportlife-demo-v2',JSON.stringify({settings:{audio,vibration}}))
+    permission.state='granted'
+    await openRecorder()
+    tap('Selecionar Exercício')
+    expect(container.textContent).not.toMatch(/Áudio|Vibração/)
+    tap('Caminhada')
+    tap('Confirmar')
+    tap('Gravar atividade')
+    const watch=geolocation.watchPosition.mock.calls[0][0]
+    act(()=>{
+      for(let i=0;i<=10;i++){
+        const point=fix(10000+i*25000,i*100/6371000*180/Math.PI)
+        watch({...point,coords:{...point.coords,latitude:0}})
+      }
+    })
+    expect(speak).toHaveBeenCalledTimes(Number(audio))
+    expect(vibrate).toHaveBeenCalledTimes(Number(vibration))
+    expect(JSON.parse(localStorage.getItem('sportlife-demo-v2')!).settings).toMatchObject({audio,vibration})
+  })
+
+  it('SL-03 mantém o treino pendente e tenta novamente com o mesmo identificador', async()=>{
+    const key='sportlife-workout-checkpoint'
+    storedRoute(key)
+    await openRecorder()
+    const original=localStorage
+    vi.stubGlobal('localStorage',{
+      getItem:(key:string)=>original.getItem(key),
+      removeItem:(key:string)=>original.removeItem(key),
+      setItem:(key:string,value:string)=>{
+        if(key==='sportlife-demo-v2') throw new Error('storage')
+        original.setItem(key,value)
+      }
+    })
+    await act(async()=>tap('Finalizar'))
+    expect(container.textContent).toContain('Salvamento pendente')
+    vi.stubGlobal('localStorage',original)
+    const pending=JSON.parse(localStorage.getItem(key)!)
+    expect(pending.status).toBe('review')
+    await act(async()=>tap('Tentar salvar novamente'))
+    expect(localStorage.getItem(key)).toBeNull()
+    const {workouts}=JSON.parse(localStorage.getItem('sportlife-demo-v2')!)
+    expect(workouts.filter((w:{id:string})=>w.id===pending.id)).toHaveLength(1)
+    expect(workouts[0].savedAt).toBe(pending.finishedAt)
+  })
+
   it('localiza para exibir o mapa e reaproveita a permissão ao gravar e retomar', async () => {
     await openRecorder()
     expect(geolocation.getCurrentPosition).not.toHaveBeenCalled()
@@ -88,7 +138,7 @@ describe('gravação por GPS', () => {
       geolocation.getCurrentPosition.mock.calls[0][0](fix(time, -46.63))
     })
     expect(container.querySelector('[data-testid="route"]')?.getAttribute('data-points')).toBe('1')
-    tap('Começar a gravar')
+    tap('Gravar atividade')
     expect(geolocation.watchPosition).toHaveBeenCalledTimes(1)
     expect([...container.querySelectorAll('.gps-metrics dt')].map(node => node.textContent)).toEqual(['Pace', 'Distância', 'Tempo ativo', 'Calorias'])
     act(() => geolocation.watchPosition.mock.calls[0][0](fix(time, -46.63)))
@@ -100,7 +150,7 @@ describe('gravação por GPS', () => {
     expect(geolocation.watchPosition).toHaveBeenCalledTimes(2)
     expect(geolocation.getCurrentPosition).toHaveBeenCalledTimes(1)
     tap('Finalizar')
-    await act(async () => container.querySelector('form')!.requestSubmit())
+    await act(async()=>{})
     expect(container.textContent).toContain('Histórico de treino')
     const saved = JSON.parse(localStorage.getItem('sportlife-demo-v2') ?? '{}').workouts[0]
     expect(saved.points).toHaveLength(2)
@@ -111,7 +161,7 @@ describe('gravação por GPS', () => {
     const requestsBeforeReopen = geolocation.getCurrentPosition.mock.calls.length
     await openRecorder()
     expect(geolocation.getCurrentPosition).toHaveBeenCalledTimes(requestsBeforeReopen + 1)
-    tap('Começar a gravar')
+    tap('Gravar atividade')
     expect(geolocation.getCurrentPosition).toHaveBeenCalledTimes(requestsBeforeReopen + 1)
     expect(geolocation.watchPosition).toHaveBeenCalledTimes(3)
   })
@@ -125,9 +175,9 @@ describe('gravação por GPS', () => {
     expect(container.textContent).toContain('Localização bloqueada')
     expect(geolocation.watchPosition).not.toHaveBeenCalled()
     tap('Selecionar Exercício')
-    tap('Sem trajeto')
+    expect(container.querySelector('.workout-mode')).toBeNull()
     tap('Confirmar')
-    tap('Começar a gravar')
+    tap('Gravar atividade')
     expect(container.querySelector('.recording')).not.toBeNull()
     expect(geolocation.getCurrentPosition).toHaveBeenCalledTimes(1)
     expect(geolocation.watchPosition).not.toHaveBeenCalled()
@@ -148,16 +198,14 @@ describe('gravação por GPS', () => {
     tap('Musculação')
     expect(container.querySelector('.sport-choice[aria-pressed=true]')?.textContent).toBe('Musculação')
     tap('Confirmar')
-    tap('Começar a gravar')
+    tap('Gravar atividade')
     expect(container.textContent).toContain('Tempo ativo')
     expect(container.querySelector('.live-metrics')).toBeNull()
     expect(geolocation.getCurrentPosition).not.toHaveBeenCalled()
     expect(geolocation.watchPosition).not.toHaveBeenCalled()
 
     tap('Finalizar')
-    const form=container.querySelector('form')!
-    expect(form.textContent).not.toContain('Distância registrada')
-    await act(async ()=>form.requestSubmit())
+    await act(async()=>{})
     const {workouts:[saved]} = JSON.parse(localStorage.getItem('sportlife-demo-v2')!)
     expect(saved).toMatchObject({sport:'Musculação',distance:0,quality:'manual',points:[]})
     expect(container.textContent).toContain('Histórico de treino')

@@ -3,10 +3,13 @@ import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { athleteCsp, cspMeta } from '../backend/http-security.mjs'
 
+const configured=process.env.VITE_SPORTLIFE_SOCIAL_ORIGIN
+const apiOrigin=configured?new URL(configured).origin:''
+if(apiOrigin && !apiOrigin.startsWith('https://'))throw Error('A API social precisa de HTTPS.')
 const base = './'
 const outDir = 'pages-dist'
 await build({ base, mode: 'github-pages', build: {outDir, emptyOutDir: true} })
-const shell = (await readFile(outDir + '/index.html', 'utf8')).replace('<head>', '<head>' + cspMeta(athleteCsp.replace("connect-src 'self'", "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com")))
+const shell = (await readFile(outDir + '/index.html', 'utf8')).replace('<head>', '<head><meta name="application-version" content="1.0.0">' + cspMeta(athleteCsp.replace("connect-src 'self'", "connect-src 'self' "+apiOrigin+" https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com")))
 await writeFile(outDir + '/index.html', shell)
 await copyFile(outDir + '/index.html', outDir + '/404.html')
 const manifest = JSON.parse(await readFile(outDir + '/manifest.webmanifest', 'utf8'))
