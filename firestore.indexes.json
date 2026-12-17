@@ -163,20 +163,6 @@
           "order": "DESCENDING"
         }
       ]
-    },
-    {
-      "collectionGroup": "sportlife_directory",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "private",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "terms",
-          "arrayConfig": "CONTAINS"
-        }
-      ]
     }
   ],
   "fieldOverrides": [
