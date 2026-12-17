@@ -1,117 +1,109 @@
-import { offsetDay } from './domain.mjs'
+import { z } from 'zod'
+import { healthConsentVersion, healthDefaults, lowMoodStreak, moodTags, normalizeCheckin, sleepMinutes, sleepTags, warningFlags } from '../src/wellness.mjs'
+import { localDay, offsetDay } from '../src/domain.mjs'
 
-export const sleepTags = ['Acordei durante a noite','Dormi tarde','Acordei cansado','Pesadelos','Barulho/ambiente']
-export const moodTags = ['Estresse','Ansiedade','Motivação alta','Cansaço','Trabalho','Relacionamento','Tranquilo']
-export const wakeLabels = ['Muito ruim','Ruim','Regular','Boa','Excelente']
-export const moodLabels = ['Mal','Cansado','Normal','Bem','Muito bem']
-export const warningFlags = {
-  exertion: 'Dor no peito, falta de ar ou tontura durante a atividade',
-  trauma: 'Dor após queda ou trauma',
-  swelling: 'Inchaço evidente ou dificuldade para apoiar ou mover a região',
-  neurological: 'Formigamento, dormência ou perda de força',
-}
-export const healthDefaults = {sleepGoal:480,waterGoal:2500,bodyModel:'neutro'}
-export const healthConsentVersion = 'health-v2'
+const time = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+const scale = z.number().int().min(1).max(5)
+const tagged = options => z.array(z.enum(options)).max(options.length).transform(values=>[...new Set(values)])
+const patchSchema = z.object({
+  sleep: z.object({bed:time,wake:time,rested:scale.nullable(),tags:tagged(sleepTags)}).strict().refine(s=>sleepMinutes(s.bed,s.wake)>0).optional(),
+  mood: z.object({rating:scale,tags:tagged(moodTags)}).strict().optional(),
+  pain: z.object({intensity:z.number().int().min(0).max(10),region:z.string().trim().min(1).max(45).nullable(),
+    side:z.enum(['Esquerdo','Direito','Ambos','Central']).nullable(),flags:tagged(Object.keys(warningFlags)),note:z.string().trim().max(400),
+  }).strict().refine(p=>p.intensity>0?Boolean(p.region&&p.side):!p.region&&!p.side).optional(),
+}).strict().refine(v=>Boolean(v.sleep||v.mood||v.pain))
+const preferencesSchema=z.object({
+  sleepGoal:z.number().int().min(60).max(960),waterGoal:z.number().int().min(1).max(100000),
+  bodyModel:z.enum(['neutro','masculino','feminino']),
+}).strict()
+const monthKey=z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).refine(x=>Number(x.slice(0,4))>=1900)
 
-const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/
-const clockMinutes = value => Number(value.slice(0,2))*60+Number(value.slice(3))
-export function sleepMinutes(bed,wake) {
-  if(!clock.test(bed)||!clock.test(wake))return null
-  return (clockMinutes(wake)-clockMinutes(bed)+1440)%1440
+async function profile(db,user) {
+  const {rows:[row]}=await db.execute("profileZone",[user])
+  return row.timezone
 }
-export function durationLabel(mins) {
-  const h=Math.floor(mins/60)
-  const m=mins%60
-  return [h?`${h} h`:'',m||!h?`${m} min`:''].filter(Boolean).join(' ')
+async function lastConsent(db,user) {
+  const {rows:[row]}=await db.execute("consentRead",[user])
+  return {granted:row?.action==='accepted'&&row.version===healthConsentVersion,prior:row?.action==='accepted'}
 }
-export function normalizeCheckin(row) {
-  if(!row || typeof row.day!=='string') return null
-  const out = {day:row.day}
-  if(row.sleep)out.sleep=row.sleep
-  else if(clock.test(row.bed)&&clock.test(row.wake)){
-    const minutes=Number.isFinite(row.hours)&&row.hours>0?Math.round(row.hours*60):sleepMinutes(row.bed,row.wake)
-    if(minutes)out.sleep={bed:row.bed,wake:row.wake,minutes,rested:null,tags:[]}
+async function history(db,user,zone,start=null,month=null) {
+  const {rows}=await db.execute("checkinsHistory",[user,zone,start,month])
+  return rows.map(({health_details:detail,...old})=>normalizeCheckin({...old,...detail}))
+}
+
+export async function updateLegacyDetails(db,user,value,elapsed){
+  const {rows:[existing]}=await db.execute("checkinRead",[user,value.day])
+  const details=existing?.health_details??{}
+  if(!Object.keys(details).length)return details
+  const zone=await profile(db,user)
+  const localTime=new Intl.DateTimeFormat('pt-BR',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+  return {
+    sleep:{rested:null,tags:[],...details.sleep,bed:localTime.format(new Date(value.sleepStart)),wake:localTime.format(new Date(value.sleepEnd)),minutes:Math.round(elapsed/60000)},
+    mood:{tags:[],...details.mood,rating:value.mood},
+    pain:{flags:[],note:'',...details.pain,intensity:value.pain,region:value.region,side:value.side==='Bilateral'?'Ambos':value.side,persistent:value.persistent},
   }
-  if(typeof row.mood==='object'&&row.mood)out.mood=row.mood
-  else if(Number.isInteger(row.mood) && row.mood>=1&&row.mood<=5)out.mood={rating:row.mood,tags:[]}
-  if(typeof row.pain==='object'&&row.pain)out.pain=row.pain
-  else if(Number.isInteger(row.pain)&&row.pain>=0&&row.pain<=10){
-    out.pain={intensity:row.pain,region:row.region||null,side:row.side==='Bilateral'?'Ambos':row.side||null,flags:[],note:'',persistent:Boolean(row.persistent)}
-  }
-  return out
 }
-export function hasHealthConsent(settings) {
-  const last=settings.consentEvents?.at(-1)
-  return Boolean(settings.healthConsent&&last?.accepted&&last.version===healthConsentVersion)
-}
-export function lastDays(today,length) {
-  return Array.from({length},(_,i)=>offsetDay(today,i-length+1))
-}
-export function monthDays(month) {
-  const start=month+'-01'
-  const date=new Date(start+'T12:00:00Z')
-  date.setUTCMonth(date.getUTCMonth()+1)
-  const count=Number(offsetDay(date.toISOString().slice(0,10),-1).slice(8))
-  return Array.from({length:count},(_,i)=>offsetDay(start,i))
-}
-const recordsByDay = records => new Map(records.map(row=>[row.day,row]))
-export function lowMoodStreak(records,today) {
-  const byDay=recordsByDay(records)
-  let days=0
-  while(byDay.get(offsetDay(today,-days))?.mood?.rating===1)days++
-  return days
-}
-function sideMatches(a,b) {
-  return !a || !b || a===b || a==='Ambos' || b==='Ambos'
-}
-export function painGuidance(records,today,pain) {
-  if(!pain) return 'none'
-  if(pain.intensity>=8 || pain.flags.length) return 'critical'
-  if(!pain.intensity || !pain.region) return 'none'
-  if(pain.persistent)return 'persistent'
-  const byDay=recordsByDay(records)
-  for(let offset=1;offset<8;offset++){
-    const prior=byDay.get(offsetDay(today,-offset))?.pain
-    if(!prior?.intensity || prior.region!==pain.region || !sideMatches(pain.side,prior.side))return 'none'
-  }
-  return 'persistent'
-}
-export function readiness(records,today,prefs,waterMl) {
-  const current=recordsByDay(records).get(today)
-  const alert=painGuidance(records,today,current?.pain)
-  if(!current?.sleep||!current.mood||!current.pain){
-    return {value:null,level:alert==='critical'?'critical':'incomplete',alert}
-  }
-  const {sleep,mood,pain}=current
-  const sleepCoverage=Math.min(1,sleep.minutes/prefs.sleepGoal)
-  const energy=sleep.rested??mood.rating
-  const hydration=Math.min(1,Math.max(0,waterMl)/prefs.waterGoal)
-  const raw=Math.round(45*sleepCoverage+10*(energy-1)/4+15*(mood.rating-1)/4+20*(10-pain.intensity)/10+10*hydration)
-  const cap=alert!=='none'||sleep.minutes<300||pain.intensity>=4?49:sleep.minutes<prefs.sleepGoal||pain.intensity>0?74:100
-  const value=Math.min(raw,cap)
-  const level=alert==='critical'?'critical':value>=75?'high':value>=50?'medium':'low'
-  return {value,level,alert}
-}
-export function weeklyDebt(records,today,goal) {
-  const byDay=recordsByDay(records)
-  const sleeps=lastDays(today,7).map(day=>byDay.get(day)?.sleep).filter(Boolean)
-  return {minutes:sleeps.reduce((sum,sleep)=>sum+Math.max(0,goal-sleep.minutes),0),nights:sleeps.length}
-}
-export function sleepTrainingContrast(records,training,days) {
-  const included=new Set(days)
-  const byDay=recordsByDay(records)
-  const distances=new Map()
-  for(const workout of training){
-    if(included.has(workout.day)&&Number.isFinite(workout.metres)&&workout.metres>0){
-      distances.set(workout.day,(distances.get(workout.day)??0)+workout.metres)
-    }
-  }
-  const groups={rested:{n:0,metres:0},short:{n:0,metres:0}}
-  for(const [day,metres] of distances){
-    const minutes=byDay.get(day)?.sleep?.minutes
-    if(minutes==null)continue
-    const group=minutes>=420?groups.rested:minutes<360?groups.short:null
-    if(group){group.n++;group.metres+=metres}
-  }
-  return groups.rested.n>=2&&groups.short.n>=2?groups:null
+
+export function registerWellnessRoutes(api,{handler,error,lockProfile,date,hasPremium}) {
+  api.get('/wellness/overview',handler(async(req,res)=>{
+    const {month}=z.object({month:monthKey.optional()}).strict().parse(req.query)
+    const data=await req.data(async db=>{
+      await lockProfile(db,req.user)
+      const zone=await profile(db,req.user)
+      const premium=await hasPremium(db,req.user)
+      if (month && !premium) throw error(403,'PREMIUM_REQUIRED','O arquivo mensal faz parte do SportLife Premium.')
+      const today=localDay(new Date(),zone)
+      const start=premium?offsetDay(today,-29):today
+      const archive=month?month+'-01':null
+      const consent=await lastConsent(db,req.user)
+      const {rows:[prefs]}=await db.execute("healthPrefsRead",[req.user])
+      const {rows:water}=await db.execute("waterHistory",[req.user,start,archive])
+      const {rows:todayWater}=await db.execute("waterToday",[req.user,today])
+      let records=[],training=[],safetyMoodStreak=0
+      if(consent.granted){
+        const recent=await history(db,req.user,zone,premium?start:offsetDay(today,-2),archive)
+        safetyMoodStreak=lowMoodStreak(recent,today)
+        records=premium?recent:recent.filter(record=>record.day===today)
+      }
+      if(consent.granted && premium){
+        const result=await db.execute("trainingHistory",[req.user,zone,start,archive])
+        training=result.rows
+      }
+      return {today,premium,safetyMoodStreak,consent,prefs:prefs??healthDefaults,records,water,todayWater,training}
+    })
+    res.json(data)
+  }))
+
+  api.patch('/wellness/records/:day',handler(async(req,res)=>{
+    const on=date.parse(req.params.day),patch=patchSchema.parse(req.body)
+    if(patch.sleep)patch.sleep.minutes=sleepMinutes(patch.sleep.bed,patch.sleep.wake)
+    await req.data(async db=>{
+      await lockProfile(db,req.user)
+      if(!(await lastConsent(db,req.user)).granted)throw error(403,'HEALTH_CONSENT_REQUIRED','Autorize o uso dos dados de saúde antes de registrar.')
+      if(process.env.ALLOW_DEMO_HEALTH!=='true')throw error(503,'INTEGRATION_UNAVAILABLE','O registro de saúde depende da configuração do ambiente.')
+      if(on>localDay(new Date(),await profile(db,req.user)))throw error(400,'VALIDATION','Informe uma data até hoje.')
+      await db.execute("checkinPatch",[req.user,on,patch])
+    })
+    res.json({ok:true})
+  }))
+
+  api.patch('/wellness/preferences',handler(async(req,res)=>{
+    const prefs=preferencesSchema.parse(req.body)
+    await req.data(db=>db.execute("healthPrefsWrite",
+      [req.user,prefs.sleepGoal,prefs.waterGoal,prefs.bodyModel]))
+    res.json({ok:true})
+  }))
+
+  api.get('/wellness/export',handler(async(req,res)=>{
+    const records=await req.data(async db=>history(db,req.user,await profile(db,req.user)))
+    res.json({version:2,exportedAt:new Date().toISOString(),records})
+  }))
+
+  api.delete('/wellness/records',handler(async(req,res)=>{
+    await req.data(async db=>{
+      await lockProfile(db,req.user)
+      await db.execute("checkinsErase",[req.user])
+    })
+    res.json({ok:true})
+  }))
 }
