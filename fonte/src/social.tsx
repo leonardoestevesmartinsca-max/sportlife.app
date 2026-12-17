@@ -1,3 +1,5 @@
+import {GeneralFeed} from './general-feed'
+import {Settings} from 'lucide-react'
 import {ClubsRanking,JoinClub,SharedActivities,useClubs} from './sharing'
 import { compressedPhoto, photoAccept } from './image-upload'
 import { useEffect,useState, type FormEvent } from 'react'
@@ -57,13 +59,13 @@ function Composer({club, close}: {club?: string; close: () => void}) {
       setBusy(true)
       const image = file.size ? await compressedPhoto(file) : undefined
       const newPost: Post = {id: uid(), author: state.settings.name, initials: state.settings.name.split(/\s+/).slice(0,2).map(s => s[0]).join('').toUpperCase(), text, image, likes: 0, comments: [], mine: true, date: new Date().toISOString(), club}
-      change(s => ({...s, posts: [newPost, ...s.posts]}))
+      if(community && !club)await community.post({...newPost,publicMessage:true}); else change(s => ({...s, posts: [newPost, ...s.posts]}))
       message(community?'Publicação salva na sua conta.':'Publicação salva neste dispositivo.')
       close()
     } catch (issue) {setError(issue instanceof Error ? issue.message : 'Não foi possível processar a imagem.')}
     finally {setBusy(false)}
   }
-  return <Modal title="Nova publicação" close={close}>{community&&<p>Esta publicação ficará na sua conta. Para compartilhar um treino, abra o <Link to="/history">histórico</Link> e escolha Publicar.</p>}<form className="stack" onSubmit={submit}><label>Mensagem<textarea name="text" rows={4} maxLength={600} placeholder="Como foi seu treino?"/></label><label><span><ImagePlus size={16}/> Foto (opcional)</span><input type="file" name="image" accept={photoAccept}/></label>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions"><button className="button secondary" type="button" onClick={close}>Cancelar</button><button className="button primary" disabled={busy}>{busy ? 'Processando…' : 'Publicar'}</button></div></form></Modal>
+  return <Modal title="Nova publicação" close={close}>{community&&<p>{club?'Esta publicação ficará na sua conta.':state.settings.private?'Somente seguidores aprovados poderão ver.':'Esta publicação aparecerá no feed geral.'} Para compartilhar um treino, abra o <Link to="/history">histórico</Link> e escolha Publicar.</p>}<form className="stack" onSubmit={submit}><label>Mensagem<textarea name="text" rows={4} maxLength={600} placeholder="Como foi seu treino?"/></label><label><span><ImagePlus size={16}/> Foto (opcional)</span><input type="file" name="image" accept={photoAccept}/></label>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions"><button className="button secondary" type="button" onClick={close}>Cancelar</button><button className="button primary" disabled={busy}>{busy ? 'Processando…' : 'Publicar'}</button></div></form></Modal>
 }
 
 export function CommunityPage() {
@@ -74,9 +76,9 @@ export function CommunityPage() {
   const emptyTitle = tab === 'Seguindo' ? 'Nenhuma publicação de quem você segue'
     : tab === 'Meu perfil' ? 'Você ainda não publicou' : 'Nenhuma publicação'
   const emptyDetail = tab === 'Seguindo' ? 'Siga atletas para ver o que eles publicam.' : 'Use Nova publicação para compartilhar um treino.'
-  const rows = state.posts.filter(p => !p.club && !state.blocked.includes(p.author) && (tab === 'Geral' || (tab === 'Meu perfil' ? p.mine : state.following.includes(p.author)))).sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
-  return <><Heading title="Comunidade" subtitle="Publicações salvas na sua conta" action={<button className="button primary" onClick={() => setCompose(true)}><Plus size={18}/>Nova publicação</button>}/>
-    <div className="detail-grid social-grid"><div className="stack">{!community && <PillTabs items={['Geral','Seguindo','Meu perfil']} value={tab} set={v => {setTab(v); setLimit(10)}} label="Filtro de publicações"/>}{rows.length ? rows.slice(0,limit).map(post => <PostCard post={post} key={post.id}/>) : <Empty icon={MessageCircle} title={emptyTitle} detail={emptyDetail}/>}{rows.length > limit && <button className="button secondary" onClick={() => setLimit(l => l+10)}>Ver mais</button>}</div>
+  const rows = state.posts.filter(p => !p.club && (!community || !p.publicMessage) && !state.blocked.includes(p.author) && (tab === 'Geral' || (tab === 'Meu perfil' ? p.mine : state.following.includes(p.author)))).sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+  return <><Heading title="Comunidade" subtitle="Publicações dos atletas" action={<button className="button primary" onClick={() => setCompose(true)}><Plus size={18}/>Nova publicação</button>}/>
+    {community&&<GeneralFeed key={String(state.settings.registered)}/>}<div className="detail-grid social-grid"><div className="stack">{!community && <PillTabs items={['Geral','Seguindo','Meu perfil']} value={tab} set={v => {setTab(v); setLimit(10)}} label="Filtro de publicações"/>}{rows.length ? rows.slice(0,limit).map(post => <PostCard post={post} key={post.id}/>) : <Empty icon={MessageCircle} title={emptyTitle} detail={emptyDetail}/>}{rows.length > limit && <button className="button secondary" onClick={() => setLimit(l => l+10)}>Ver mais</button>}</div>
     <div className="stack"><section className="panel roomy"><div className="caption-icon"><span className="icon-tile amber"><Trophy size={21}/></span><div><h2>Desafios globais</h2><p>Treine com uma meta em comum</p></div></div><Link className="button secondary" to="/challenges">Ver desafios</Link></section><section className="panel roomy"><div className="caption-icon"><span className="icon-tile violet"><UsersRound size={21}/></span><div><h2>Clubes SportLife</h2><p>Encontre um grupo para treinar</p></div></div><Link className="button secondary" to="/clubs">Explorar clubes</Link></section></div></div>{compose && <Composer close={() => setCompose(false)}/>}
   </>
 }
@@ -137,7 +139,8 @@ export function ClubsPage() {
 
 export function ClubDetail() {
   const {id} = useParams()
-  const {state, today, change, message} = useSport()
+  const {state, today, change, message,community} = useSport()
+  const [config,setConfig]=useState('')
   const [compose, setCompose] = useState(false)
   const [eventModal, setEventModal] = useState(false)
   const {clubs,shared,error}=useClubs()
@@ -157,7 +160,7 @@ export function ClubDetail() {
     setEventModal(false)
     message('Evento criado.')
   }
-  return <><Heading title={club.name} subtitle={`${club.sport} · ${club.city || 'Local a combinar'}`} action={<Link className="button secondary" to="/clubs">Clubes</Link>}/><div className="detail-grid"><div className="stack">
+  return <><Heading title={club.name} subtitle={`${club.sport} · ${club.city || 'Local a combinar'}`} action={<Link className="button secondary" to="/clubs">Clubes</Link>}/>{remote&&club.mine&&<button className="icon-button" aria-label="Configurações do clube" onClick={()=>setConfig(club.id)}><Settings/></button>}{remote&&club.mine&&config===club.id&&<Modal title="Configurações do clube" close={()=>setConfig('')}><form className="stack" onSubmit={async e=>{const f=dataOf(e);try{await community!.configureClub(club.id,String(f.get('description')).trim(),f.has('closed'));setConfig('');message('Configurações salvas.')}catch{message('Não foi possível salvar.')}}}><label>Descrição<textarea required maxLength={280} name="description" defaultValue={club.description}/></label><label><input type="checkbox" name="closed" defaultChecked={club.closed}/> Clube fechado</label><button className="button primary">Salvar</button></form></Modal>}<div className="detail-grid"><div className="stack">
     <section className="panel roomy"><div className="panel-heading"><SportIcon sport={club.sport}/><SaveButton item={{type:'Clube',id:club.id}}/></div>{club.image&&<img alt="Capa do clube" src={club.image} style={{maxWidth:'100%'}}/>}<h2>Sobre o clube</h2><button className="button secondary" onClick={async()=>{try{await navigator.clipboard.writeText(location.href);message('Convite copiado.')}catch{message('Compartilhe o endereço desta página.')}}}>Copiar convite</button><p>{club.description}</p><div className="actions"><span className="badge">{club.closed ? 'Fechado' : 'Público'}</span><span className="badge">{memberCount(club.members + (member ? 1 : 0))}</span>{remote?<JoinClub club={club}/>:club.mine ? <span className="badge rose">Criador</span> : !club.closed || member ? <button className="button primary" onClick={() => change(s => ({...s, clubs: s.clubs.map(c => c.id === id ? {...c, joined: !member} : c), events: member ? s.events.map(e => e.club === id ? {...e,rsvp:undefined} : e) : s.events}))}>{member ? 'Sair do clube' : 'Participar do clube'}</button> : <span className="info"><LockKeyhole size={16}/> Entrada por convite</span>}</div></section>
     {member && <SharedActivities key={club.id} club={club.id}/>}
     {member && <section className="panel roomy"><div className="panel-heading"><h2>{remote?"Outras publicações desta conta":"Feed do clube"}</h2><button className="button secondary" onClick={() => setCompose(true)}><Plus size={17}/>Publicar</button></div>{posts.length ? posts.map(post => <PostCard post={post} key={post.id}/>) : <Link className="text-button" to="/history">Publicar treino do histórico</Link>}</section>}

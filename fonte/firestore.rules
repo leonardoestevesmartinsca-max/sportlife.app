@@ -108,9 +108,25 @@ service cloud.firestore {
       }
       allow get: if verified() && activePremium();
     }
+    match /feedAuthors/{author} {
+      allow read: if verified();
+      allow create,update: if verified() && request.auth.uid==author && request.resource.data.keys().hasOnly(['name']) && request.resource.data.name is string && request.resource.data.name.size()<=80;
+      match /followers/{viewer} {
+        allow get: if verified() && (request.auth.uid==viewer || request.auth.uid==author);
+        allow list: if verified() && request.auth.uid==author;
+        allow create: if verified() && request.auth.uid==viewer && viewer!=author && request.resource.data=={'accepted':false};
+        allow update: if verified() && request.auth.uid==author && request.resource.data=={'accepted':true};
+        allow delete: if verified() && (request.auth.uid==author || request.auth.uid==viewer);
+      }
+    }
     match /sportlife_messages/{key} {
+      allow read: if verified() && (resource.data.athlete==request.auth.uid ||
+        (!exists(/databases/$(database)/documents/sportlife_directory/$(resource.data.athlete)/blocks/$(request.auth.uid)) &&
+        !exists(/databases/$(database)/documents/sportlife_directory/$(request.auth.uid)/blocks/$(resource.data.athlete)) &&
+        (get(/databases/$(database)/documents/sportlife_directory/$(resource.data.athlete)).data.private==false ||
+         get(/databases/$(database)/documents/feedAuthors/$(resource.data.athlete)/followers/$(request.auth.uid)).data.accepted==true)));
       allow create: if verified() && key.matches(request.auth.uid+'_[a-zA-Z0-9-]{1,80}') && request.resource.data.athlete==request.auth.uid
-        && get(/databases/$(database)/documents/sportlife_directory/$(request.auth.uid)).data.private==false
+        
         && request.resource.data.keys().hasOnly(['athlete','published','caption','image']) && request.resource.data.published==request.time
         && request.resource.data.caption is string && request.resource.data.caption.size()<=600 && request.resource.data.image is string
         && request.resource.data.image.size()<=600000 && (request.resource.data.image=='' || request.resource.data.image.matches('data:image/(webp|png);base64,[A-Za-z0-9+/=]+'));
@@ -165,7 +181,10 @@ service cloud.firestore {
       }
       allow read: if verified();
       allow create: if verified() && newClub();
-      allow update: if verified() && exactCount();
+      allow update: if verified() && (exactCount() || (resource.data.owner==request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['description','closed']) &&
+          request.resource.data.description is string && request.resource.data.description.size()>0 &&
+          request.resource.data.description.size()<=280 && request.resource.data.closed is bool));
       match /requests/{who} {
         allow get: if verified() && (request.auth.uid == who || clubOwner(id));
         allow list: if clubOwner(id);

@@ -1,4 +1,4 @@
-import {writeBatch,deleteDoc,collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
+import {updateDoc,writeBatch,deleteDoc,collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
 import type {Club,Workout,Post} from './model'
 import type {Published} from './rankings'
 
@@ -13,6 +13,16 @@ export function community(db:Firestore,uid:string) {
   const shares=(id:string)=>id ? collection(clubRef(id),'activities') : collection(db,feed)
   const receipt=(id:string)=>doc(db,'sportlife_private_v1',uid,'shared',id)
   return {
+    watchAuthors(cb:(v:{id:string,name:string}[])=>void,fail:Failure){return onSnapshot(collection(db,'feedAuthors'),s=>cb(s.docs.map(d=>({id:d.id,name:d.get('name')}))),fail)},
+    watchFollowers(cb:(v:{id:string,accepted:boolean}[])=>void,fail:Failure){return onSnapshot(collection(db,'feedAuthors',uid,'followers'),s=>cb(s.docs.map(d=>({id:d.id,accepted:d.get('accepted')}))),fail)},
+    approve(id:string){return updateDoc(doc(db,'feedAuthors',uid,'followers',id),{accepted:true})},
+    unfollow(author:string,viewer=uid){return deleteDoc(doc(db,'feedAuthors',author,'followers',viewer))},
+    follow(author:string){return setDoc(doc(db,'feedAuthors',author,'followers',uid),{accepted:false})},
+    watchFollow(author:string,cb:(state:string)=>void,fail:Failure){return onSnapshot(doc(db,'feedAuthors',author,'followers',uid),s=>cb(s.exists()?(s.get('accepted')?'accepted':'pending'):'none'),fail)},
+    watchMessages(author:string,cb:(v:{id:string,text:string,image:string,time:number}[])=>void,fail:Failure){
+      return onSnapshot(query(collection(db,'sportlife_messages'),where('athlete','==',author)),{includeMetadataChanges:true},s=>cb(s.metadata.fromCache?[]:s.docs.map(d=>({id:d.id,text:d.get('caption'),image:d.get('image'),time:d.get('published')?.toMillis()||0}))),fail)
+    },
+    configureClub(id:string,description:string,closed:boolean){return updateDoc(clubRef(id),{description,closed})},
     watchClubs(update:(rows:SharedClub[])=>void,fail:Failure) {
       const listeners=new Map<string,()=>void>()
       const joined=new Set<string>()
@@ -41,6 +51,7 @@ export function community(db:Firestore,uid:string) {
     block(other:string){return setDoc(doc(db,'sportlife_directory',uid,'blocks',other),{since:serverTimestamp()})},
     post(post:Post){
       const batch=writeBatch(db)
+      batch.set(doc(db,'feedAuthors',uid),{name:post.author.slice(0,80)})
       batch.set(doc(db,'sportlife_messages',uid+'_'+post.id),{athlete:uid,caption:post.text,image:post.image||'',published:serverTimestamp()})
       const chunks=JSON.stringify(post).match(/[\s\S]{1,140000}/gu)||[]
       chunks.forEach((content,i)=>batch.set(doc(db,'sportlife_private_v1',uid,'entries','posts_'+post.id+'_'+String(i).padStart(5,'0')),{content}))
