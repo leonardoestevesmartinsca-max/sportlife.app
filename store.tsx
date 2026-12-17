@@ -1,3 +1,4 @@
+import type { community } from './cloud-social'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { normalizeCheckin } from './wellness.mjs'
 import { isProfileWeight } from './domain.mjs'
@@ -21,6 +22,7 @@ function load(): State {
 }
 
 type Store = {
+  community?: ReturnType<typeof community>
   cloudUid?: string
   state: State
   change: (change: (state: State) => State) => void
@@ -29,11 +31,11 @@ type Store = {
   addWater: (ml: number) => void
   undoWater: () => void
   toggleSaved: (item: Saved) => void
-  saveWorkout: (workout: Workout) => void
+  saveWorkout: (workout: Workout) => Promise<void>
 }
 const Context = createContext<Store | null>(null)
 
-type CloudStore = {uid:string; state:State; save:(before:State,after:State)=>void}
+type CloudStore = {community?:ReturnType<typeof community>;uid:string; state:State; save:(before:State,after:State,workoutId?:string)=>void|Promise<void>}
 export function SportProvider({children,cloud}: {children: ReactNode;cloud?:CloudStore}) {
   const [local, setLocal] = useState(() => cloud?.state ?? load())
   const state = cloud?.state ?? local
@@ -93,17 +95,17 @@ export function SportProvider({children,cloud}: {children: ReactNode;cloud?:Clou
     setState(value => ({...value, saved: value.saved.some(exists) ? value.saved.filter(i => !exists(i)) : [...value.saved, item]}))
   }
 
-  function saveWorkout(workout: Workout) {
+  async function saveWorkout(workout: Workout) {
     const value = cloud?.state ?? load()
     const next = {...value, workouts: [workout, ...value.workouts.filter(item => item.id !== workout.id)]}
-    if (cloud) cloud.save(value,next)
+    if (cloud) await cloud.save(value,next,workout.id)
     else {
       localStorage.setItem(storageKey, JSON.stringify(next))
       setLocal(next)
     }
   }
 
-  return <Context.Provider value={{cloudUid:cloud?.uid,state, change: setState, message, today, addWater, undoWater, toggleSaved, saveWorkout}}>
+  return <Context.Provider value={{community:cloud?.community,cloudUid:cloud?.uid,state, change: setState, message, today, addWater, undoWater, toggleSaved, saveWorkout}}>
     {offline && !cloud && <div className="offline" role="status">Sem conexão. A demonstração usa os registros deste navegador.</div>}
     {children}
     {notice && <div className="toast" role="status">{notice}</div>}

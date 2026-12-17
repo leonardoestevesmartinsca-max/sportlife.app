@@ -154,7 +154,7 @@ export function HealthPage({data,actions,storage,month,onMonth,loading=false,onM
     {tab==='Meus dados'&&<div className="health-history-grid">
       <section className="panel roomy"><div className="caption-icon"><span className="icon-tile rose"><Shield size={20}/></span><div><h2>Consentimento</h2>
         <p>{consent.granted?'Ativo':consent.prior?'Atualização disponível':'Ainda não autorizado'}</p></div></div>
-        <p className="muted">{storage==='local'?'A demonstração guarda seus registros neste navegador.':'Os registros ficam na sua conta e são protegidos no servidor.'} A comunidade e outros atletas não têm acesso a eles.</p>
+        <p className="muted">{storage==='local' && import.meta.env.MODE!=='github-pages'?'A demonstração guarda seus registros neste navegador.':'Os registros ficam na sua conta e são protegidos no servidor.'} A comunidade e outros atletas não têm acesso a eles.</p>
         <div className="actions">{!consent.granted&&<button className="button secondary" onClick={()=>changeDialog('consent')}>Revisar consentimento</button>}
           {consent.prior&&<button className="button secondary" onClick={()=>changeDialog('revoke')}>Revogar consentimento</button>}</div>
       </section>

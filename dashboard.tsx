@@ -88,7 +88,7 @@ export function Dashboard() {
     .filter(session => !session.done && session.day >= agenda.today)
     .sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time))[0]
   const stats = [
-    {label: 'Distância total', value: km(distance, 1), unit: 'km', icon: Route, color: 'rose'},
+    {label: 'Distância total', value: km(distance), unit: 'km', icon: Route, color: 'rose'},
     {label: 'Tempo ativo', value: shortTime(seconds), unit: '', icon: Clock3, color: 'violet'},
     {label: 'Atividades', value: week.length, unit: week.length === 1 ? 'treino' : 'treinos', icon: Activity, color: 'green'},
     {label: 'Sequência', value: streak, unit: streak === 1 ? 'dia' : 'dias', icon: Flame, color: 'amber'},
@@ -106,7 +106,7 @@ export function Dashboard() {
     <div className="dashboard-top">
       <section className="hero">
         <div className="hero-photo" aria-hidden="true"/>
-        <div className="hero-content"><div className="hero-label"><span/> TREINO LIVRE</div><h2>O SEU RITMO.<br/><em className="text-gradient">A SUA EVOLUÇÃO.</em></h2><p>Registre seus treinos e acompanhe seu progresso.</p><Link className="button primary glow-primary hero-button" to="/workout"><Plus size={19}/> Iniciar treino</Link></div>
+        <div className="hero-content"><div className="hero-label">TREINO LIVRE</div><h2>O SEU RITMO.<br/><em className="text-gradient">A SUA EVOLUÇÃO.</em></h2><p>Registre seus treinos e acompanhe seu progresso.</p><Link className="button primary glow-primary hero-button" to="/workout"><Plus size={19}/> Iniciar treino</Link></div>
       </section>
       <div className="right-stack">
         <WaterCard/>
@@ -115,7 +115,7 @@ export function Dashboard() {
     </div>
     <section className="weekly">
       <div className="section-title"><h2>Esta semana</h2><span>Últimos 7 dias</span></div>
-      <div className="stat-grid">{stats.map(({label, value, unit, icon: Icon, color}) => <article key={label} className="panel light-panel stat"><span className={`icon-tile ${color}`}><Icon size={19}/></span><div><p>{label}</p><div><strong>{value}</strong>{unit && <small>{unit}</small>}</div></div></article>)}</div>
+      <div className="stat-grid">{stats.map(({label, value, unit, icon: Icon, color}) => <article key={label} className="panel light-panel stat"><span className={`icon-tile ${color}`}><Icon size={19}/></span><div><p>{label}</p><div><strong>{value}</strong>{unit && <small>{unit}</small>}</div>{label==='Sequência'&&<small>Dias seguidos com pelo menos um treino.</small>}</div></article>)}</div>
     </section>
     <div className="dashboard-lower">
       <section className="panel chart-panel"><div className="panel-heading"><div><h2>Distância percorrida</h2><p>Quilômetros por dia</p></div><Select aria-label="Período da distância" value={period} onChange={e => setPeriod(e.target.value)}><option value="7">7 dias</option><option value="14">14 dias</option></Select></div><WeeklyChart zone={zone} end={today} length={Number(period)} rows={state.workouts}/></section>

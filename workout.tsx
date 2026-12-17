@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Activity, ArrowLeft, CircleCheck, Clock3, Crosshair, Flag, MapPin, Pause, Play, RotateCcw, Route, Timer, Trash2, TrendingUp } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { activeCalories, bestContinuous, isProfileWeight, measure, offsetDay, pace, routeCoordinates, sportEstimatesCalories, sports, sportSupportsGps, sportTracksDistance } from './domain.mjs'
+import {readJournal,persistJournal,removeJournal} from './workout-journal'
+import {Podium} from './podium'
+import { PublishForm } from './sharing'
+import {favorite} from './favorite-sport'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, Clock3, Crosshair, Flag, MapPin, Pause, Play, RotateCcw, Route, Timer, Trash2, TrendingUp } from 'lucide-react'
+import { Link, useNavigate, useParams, useLocation } from 'react-router-dom'
+import { activeCalories, bestContinuous, isProfileWeight, measure, offsetDay, pace, routeCoordinates, sportEstimatesCalories, sports, sportSupportsGps, sportTracksDistance, validFix } from './domain.mjs'
 import { formatClock, km, number, shortDate, shortTime, uid, workoutDay, type Point, type Sport, type Workout } from './model'
 import { useSport } from './store'
 import { dataOf, Empty, Heading, Modal, PillTabs, Select, SportIcon } from './ui'
@@ -10,13 +14,13 @@ import { accountRequest, type AccountProfile } from './account-client'
 import { WorkoutMap } from './workout-map'
 
 type Session = {
-  id: string; sport: Sport; started: string; elapsed: number; mode: 'gps' | 'manual';
+  id: string; sport: Sport; started: string; finishedAt?: string; elapsed: number; mode: 'gps' | 'manual'; interrupted?:boolean;
   status: 'recording' | 'paused' | 'review'; segment: number; points: Point[]; reviewTitle?: string; manualKm?: number;
 }
 const checkpointKey = 'sportlife-workout-checkpoint'
 const accountCheckpointKey = (accountId: string) => `${checkpointKey}:${accountId}`
 export function clearAccountWorkoutCheckpoint(accountId: string) {
-  localStorage.removeItem(accountCheckpointKey(accountId))
+  removeJournal(accountCheckpointKey(accountId))
 }
 const gpsOptions = {enableHighAccuracy: true, timeout: 12000, maximumAge: 0}
 const gpsBlocked = 'Localização bloqueada. Libere o acesso nas configurações do navegador ou do aparelho.'
@@ -53,8 +57,8 @@ function useGpsPermission(gpsSupported: boolean) {
 
 function restore(key: string): Session | null {
   try {
-    const cached = JSON.parse(localStorage.getItem(key) || 'null') as Session | null
-    return cached?.status === 'recording' ? {...cached, status: 'paused'} : cached
+    const cached = readJournal<Session>(key)
+    return cached?.status === 'recording' ? {...cached, status: 'paused',interrupted:true} : cached
   } catch { return null }
 }
 
@@ -124,21 +128,22 @@ function useRestTimer() {
 }
 
 export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id' | 'weight_kg'>}) {
-  const {state, change, message, saveWorkout, cloudUid} = useSport()
+  const {state, message, saveWorkout, cloudUid} = useSport()
   const navigate = useNavigate()
   const accountId = account?.user_id
   const owner = accountId || cloudUid
   const recoveryKey = owner ? accountCheckpointKey(owner) : checkpointKey
   const [session, setSession] = useState(() => restore(recoveryKey))
-  const [sport, setSport] = useState<Sport>(session?.sport ?? 'Corrida')
+  const [sport, setSport] = useState<Sport>(session?.sport ?? favorite(state.settings.favoriteSport) ?? 'Corrida')
   const portable = location.protocol === 'file:'
   const gpsSupported = !portable && window.isSecureContext && Boolean(navigator.geolocation)
-  const [mode, setMode] = useState<'GPS' | 'Sem trajeto'>(portable ? 'Sem trajeto' : 'GPS')
   const [permission, setPermission] = useGpsPermission(gpsSupported)
   const [requesting, setRequesting] = useState(false)
   const [gpsStatus, setGpsStatus] = useState<'waiting' | 'ready' | 'weak' | 'unavailable' | 'blocked'>('waiting')
   const [elapsed, setElapsed] = useState(session?.elapsed ?? 0)
-  const [discard, setDiscard] = useState(false)
+  const mounted = useRef(false)
+  const submitting = useRef(false)
+  const automatic = useRef(false)
   const [showRest, setShowRest] = useState(false)
   const [showExercise, setShowExercise] = useState(false)
   const [previewPosition, setPreviewPosition] = useState<GeolocationPosition>()
@@ -147,7 +152,8 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const runningSince = useRef<number>(0)
-  const lastKm = useRef(0)
+  const [recoveredKm]=useState(()=>Math.floor((measure(sport,session?.points??[]).distance+1e-7)/1000))
+  const lastKm = useRef(recoveredKm)
   const requestToken = useRef<symbol | null>(null)
   const previewRequest = useRef<symbol | null>(null)
   const gpsHeading = useRef<HTMLHeadingElement>(null)
@@ -198,15 +204,42 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
     : null, [calculated, activeSport, estimatesCalories, profileWeight])
   const metres = recordingMode === 'manual' ? (tracksDistance ? Math.round((session?.manualKm ?? 0) * 1000) : 0) : calculated.distance
 
-  useEffect(() => () => { requestToken.current = null; previewRequest.current = null }, [])
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false; requestToken.current = null; previewRequest.current = null }
+  }, [])
   useEffect(() => { if (gpsScreen) gpsHeading.current?.focus() }, [gpsScreen])
 
+  useEffect(()=>{
+    if(!session||session.status==='review')return
+    const path=location.href
+    const guard=(event:PopStateEvent)=>{
+      if(location.href===path)return
+      if(!window.confirm('Sair da gravação? O treino ficará pausado para você retomar.')){
+        event.stopImmediatePropagation()
+        history.forward()
+      }
+    }
+    window.addEventListener('popstate',guard,true)
+    return ()=>window.removeEventListener('popstate',guard,true)
+  },[session?.status])
   const checkpointElapsed = Math.floor(elapsed / 5) * 5
   useEffect(() => {
     if (!session) return
     const active = running ? Math.max(checkpointElapsed, session.elapsed, session.points.at(-1)?.active ?? 0) : session.elapsed
-    try { localStorage.setItem(recoveryKey, JSON.stringify({...session, elapsed: active})) }
-    catch { message('Não foi possível salvar o ponto de recuperação neste dispositivo.') }
+    function checkpoint(seconds:number){
+      if(!session)return
+      try { persistJournal(recoveryKey,{...session,elapsed:seconds}) }
+      catch { message('Espaço local indisponível. Finalize e sincronize o treino antes de fechar o app.') }
+    }
+    checkpoint(active)
+    function flush(){
+      if(document.visibilityState==='hidden' && session && running){
+        checkpoint(Math.max(active,session.elapsed+(performance.now()-runningSince.current)/1000))
+      }
+    }
+    document.addEventListener('visibilitychange',flush)
+    return ()=>document.removeEventListener('visibilitychange',flush)
   }, [session, checkpointElapsed, recoveryKey, running, message])
   useEffect(() => {
     if (!running) return
@@ -218,36 +251,73 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
   useEffect(() => {
     if (!running || recordingMode !== 'gps' || !gpsSupported) return
     let watching = true
-    const watch = navigator.geolocation.watchPosition(position => {
+    let lastReceived=Date.now()
+    let interrupted = false
+    let lastTimestamp = session.points.at(-1)?.ts ?? -Infinity
+    let watchdog: number
+    const interrupt = () => {
+      interrupted = true
+      setGpsStatus('unavailable')
+    }
+    function resetTimer() {
+      window.clearTimeout(watchdog)
+      watchdog = window.setTimeout(interrupt, 35000)
+    }
+    resetTimer()
+    const subscribe = () => navigator.geolocation.watchPosition(position => {
       if (!watching) return
       setPermission('granted')
-      if (position.coords.accuracy > 40) { setGpsStatus('weak'); return }
+      const sample = toPoint(position, 0, session.elapsed + (performance.now() - runningSince.current) / 1000)
+      if (!Number.isFinite(sample.ts) || sample.ts <= lastTimestamp) return
+      lastTimestamp = sample.ts
+      if (!validFix(sample)) {interrupted = true; setGpsStatus('weak'); return}
+      lastReceived=Date.now()
+      resetTimer()
       setGpsStatus('ready')
+      const gap = interrupted
+      interrupted = false
       setSession(value => {
-        if (!value || value.status !== 'recording') return value
-        if (value.points.length >= 20000) return value
-        const point = toPoint(position, value.segment, value.elapsed + (performance.now() - runningSince.current) / 1000)
-        if (point.ts <= (value.points.at(-1)?.ts ?? 0)) return value
-        return {...value, points: [...value.points, point]}
+        if (!value || value.status !== 'recording' || value.points.length >= 20000) return value
+        const last = value.points.at(-1)
+        if (last && sample.ts <= last.ts) return value
+        const segment = value.segment + (last && (gap || sample.ts-last.ts > 35000) ? 1 : 0)
+        return {...value, segment, points: [...value.points, {...sample,segment}]}
       })
     }, error => {
       if (!watching) return
+      interrupted = true
       if (error.code === error.PERMISSION_DENIED) {
         setPermission('denied')
         setGpsStatus('blocked')
       } else setGpsStatus('unavailable')
     }, gpsOptions)
-    return () => { watching = false; navigator.geolocation.clearWatch(watch) }
+    let watch=subscribe()
+    function onVisible(){
+      if(document.visibilityState==='visible' && Date.now()-lastReceived>35000){
+        interrupt()
+        navigator.geolocation.clearWatch(watch)
+        watch=subscribe()
+        resetTimer()
+      }
+    }
+    document.addEventListener('visibilitychange',onVisible)
+    return () => { watching=false;document.removeEventListener('visibilitychange',onVisible);window.clearTimeout(watchdog);navigator.geolocation.clearWatch(watch) }
   }, [running, recordingMode, gpsSupported, setPermission])
   useEffect(() => {
-    const split = Math.floor(calculated.distance / 1000)
-    if (split <= lastKm.current) return
+    const split = Math.floor((calculated.distance + 1e-7) / 1000)
+    if (!running || split <= lastKm.current) return
     lastKm.current = split
     if (state.settings.vibration) navigator.vibrate?.(220)
     if (state.settings.audio && 'speechSynthesis' in window) {
-      const audio = new SpeechSynthesisUtterance(`${split} quilômetros`)
-      audio.lang = 'pt-BR'
-      window.speechSynthesis.speak(audio)
+      const seconds = calculated.splits[split-1]?.seconds
+      const pace = state.settings.announcePace && seconds>0
+        ? `. Pace de ${Math.floor(seconds/60)} minutos e ${seconds%60} segundos por quilômetro` : ''
+      try {
+        const audio = new SpeechSynthesisUtterance(`${split} ${split===1?'quilômetro':'quilômetros'}${pace}`)
+        audio.lang = 'pt-BR'
+        if (window.speechSynthesis.pending) window.speechSynthesis.cancel()
+        window.speechSynthesis.speak(audio)
+      } catch { message('Voz indisponível neste aparelho.') }
     }
   }, [calculated.distance, state.settings.audio, state.settings.vibration])
   useEffect(() => {
@@ -261,11 +331,13 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
   }, [rest.ended, state.settings.audio, state.settings.vibration])
 
   function start(selected: 'gps' | 'manual', position?: GeolocationPosition) {
-    const first = position && position.coords.accuracy <= 40 ? toPoint(position, 0, 0) : null
+    const point = position && toPoint(position, 0, 0)
+    const first = point && Number.isFinite(point.ts) && validFix(point) ? point : null
     runningSince.current = performance.now()
     lastKm.current = 0
     setGpsStatus(first ? 'ready' : position ? 'weak' : 'waiting')
     setElapsed(0)
+    automatic.current = false
     setSession({id: uid(), sport, started: new Date().toISOString(), elapsed: 0, mode: selected, status: 'recording', segment: 0,
       points: first ? [first] : []})
   }
@@ -290,6 +362,7 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
       if (error.code === error.PERMISSION_DENIED) {
         setPermission('denied')
         setGpsStatus('blocked')
+        if (!session) start('manual')
       } else begin()
     }, gpsOptions)
   }
@@ -297,14 +370,16 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
     if (!session) return
     const active = running ? session.elapsed + (performance.now() - runningSince.current) / 1000 : session.elapsed
     setElapsed(active)
-    setSession({...session, status, elapsed: active})
+    const finishedAt = status === 'review' ? new Date().toISOString() : undefined
+    setSession(value => value && {...value, status, elapsed: active, finishedAt})
   }
   function resume() {
     if (!session) return
     const paused = session
     function resumeSession(position?: GeolocationPosition) {
       const segment = paused.segment + 1
-      const fix = position && position.coords.accuracy <= 40 ? toPoint(position, segment, paused.elapsed) : null
+      const point = position && toPoint(position, segment, paused.elapsed)
+      const fix = point && Number.isFinite(point.ts) && validFix(point) ? point : null
       const points = fix && paused.points.length < 20000 && fix.ts > (paused.points.at(-1)?.ts ?? 0) ? [...paused.points, fix] : paused.points
       setGpsStatus(fix ? 'ready' : 'waiting')
       runningSince.current = performance.now()
@@ -314,39 +389,46 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
     else resumeSession()
   }
   function clear() {
-    try { localStorage.removeItem(recoveryKey) } catch {}
+    try { removeJournal(recoveryKey) } catch {}
     setSession(null)
     setSaveError('')
-    setDiscard(false)
+    lastKm.current = 0
   }
-  async function save(e: FormEvent<HTMLFormElement>) {
-    const data = dataOf(e)
-    if (!session || saving) return
-    const title = String(data.get('title')).trim()
-    if (!title) return
+  async function save() {
+    if (!session || submitting.current) return
+    submitting.current = true
+    const title = session.reviewTitle?.trim() || session.sport
     const value: Workout = {id: session.id, title, sport: session.sport, date: session.started, seconds: Math.round(session.elapsed),
       distance: metres, quality: session.mode === 'manual' || !calculated.distance ? 'manual' : calculated.suspicious ? 'review' : 'verified',
-      points: session.points, ascent: calculated.ascent, splits: calculated.splits, savedAt: new Date().toISOString()}
+      points: session.points, ascent: calculated.ascent, splits: calculated.splits, savedAt: session.finishedAt ?? new Date().toISOString()}
     setSaving(true)
     setSaveError('')
     try {
       if (accountId) {
         const {id, title, sport, date, seconds, distance, points} = value
-        await accountRequest('workouts', 'POST', {id, title, sport, date, seconds, distance, points, source: session.mode})
-      } else saveWorkout(value)
+        await accountRequest('workouts', 'POST', {id, title, sport, date, seconds, distance: Math.round(distance), points, source: session.mode})
+      } else await saveWorkout(value)
+      if (!mounted.current) return
       clear()
       message('Treino salvo no seu histórico.')
-      navigate(accountId ? `/account/workouts/${value.id}` : `/history/${value.id}`)
+      navigate(accountId ? `/account/workouts/${value.id}` : `/history/${value.id}`, {replace:true, state:{finished:true}})
     } catch (issue) {
-      setSaveError(accountId && issue instanceof Error ? issue.message : 'O armazenamento do navegador está indisponível. Libere espaço e tente salvar novamente.')
+      setSaveError('Salvamento pendente. Confira a conexão e o espaço no aparelho. Tente novamente sem iniciar outro treino.')
     } finally {
+      submitting.current = false
       setSaving(false)
     }
   }
+  useEffect(()=>{
+    if (session?.status==='review' && !automatic.current) {
+      automatic.current = true
+      void save()
+    }
+  },[session?.status])
   const paceValue = pace(elapsed, metres)
   const averageSpeed = elapsed > 0 && metres > 0 ? number(metres / elapsed * 3.6, 1) : '—'
-  const isManual = !gpsSupported || mode === 'Sem trajeto' || !canRecordRoute
-  const gpsMessage = requesting ? 'Aguardando acesso à localização…'
+  const isManual = !gpsSupported || permission === 'denied' || !canRecordRoute
+  const gpsMessage = session?.interrupted && session.status==='paused' ? 'Gravação interrompida. O trecho salvo foi recuperado. Toque em Retomar.' : session && session.points.length>=20000 ? 'Limite de pontos atingido. Finalize este treino para iniciar outro trecho.' : requesting ? 'Aguardando acesso à localização…'
     : permission === 'denied' || gpsStatus === 'blocked' ? gpsBlocked
     : !gpsSupported ? 'Localização indisponível neste navegador.'
     : gpsStatus === 'weak' ? 'Sinal fraco. Aguardando uma posição mais precisa.'
@@ -370,7 +452,7 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
           <small role="status" className={running ? 'is-recording' : undefined}>{running ? 'Gravando' : 'Pausado'}</small>
         </h1>
       </div>
-      <button className="icon-button gps-rest-button" onClick={() => setShowRest(true)} aria-label="Cronômetro de descanso" title="Descanso"><Timer size={20}/></button>
+
     </>}}/>
     <footer className="gps-dock light-panel">
       <div className="gps-dock-inner">
@@ -380,7 +462,7 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
           <div><dt>Tempo ativo</dt><dd>{formatClock(elapsed)}</dd></div>
           <div><dt>Calorias</dt><dd>{calories === null ? '—' : number(calories)}</dd><dd className="gps-unit">{!estimatesCalories ? 'Sem estimativa' : calories === null ? 'Sem peso' : 'kcal estimadas'}</dd></div>
         </dl>
-        <div className="gps-actions" role="group" aria-label="Controles da atividade">{recordingActions}</div>
+        <div className="gps-actions" role="group" aria-label="Controles da atividade">{recordingActions}<button className="button secondary" onClick={()=>setShowRest(true)}>Descanso</button></div>
       </div>
     </footer>
     {showRest && <Modal title="Descanso" close={() => setShowRest(false)}>{restControls}<button className="button secondary" onClick={() => setShowRest(false)}>Voltar ao mapa</button></Modal>}
@@ -394,8 +476,8 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
         : locatingPreview ? 'Buscando sua localização…'
         : previewError || (permission !== 'granted' ? 'Use o botão de localização para centralizar o mapa.' : undefined),
       header: <>
-        <Link className="icon-button" to={accountId ? '/account' : '/'} aria-label="Voltar"><ArrowLeft size={20}/></Link>
-        <div className="gps-workout-title"><h1 id="gps-setup-title">Gravar atividade<small>{sport}{isManual ? ' · Sem trajeto' : ''}</small></h1></div>
+        <button className="recorder-back" type="button" onClick={()=>window.history.state?.idx>0?navigate(-1):navigate(accountId?'/account':'/')}>Voltar</button>
+        <div className="gps-workout-title"><SportIcon sport={sport} size={20}/><h1 id="gps-setup-title">Gravar atividade<small>{sport}{isManual ? ' · Sem trajeto' : ''}</small></h1></div>
         {canRecordRoute && gpsSupported && permission !== 'denied' && !locatingPreview && (permission !== 'granted' || previewError) &&
           <button className="icon-button" type="button" aria-label="Centralizar na minha localização"
             onClick={locatePreview}><Crosshair size={20} aria-hidden="true"/></button>}
@@ -404,7 +486,7 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
     <footer className="gps-dock light-panel">
       <div className="gps-actions gps-setup-actions" role="group" aria-label="Preparação da atividade">
         <button type="button" className="button secondary" disabled={requesting} onClick={() => setShowExercise(true)}>Selecionar Exercício</button>
-        <button type="button" className="button primary" disabled={requesting || (!isManual && (permission === 'denied' || (locatingPreview && permission !== 'granted')))} onClick={() => isManual ? start('manual') : withGps(position => start('gps', position))}>Começar a gravar</button>
+        <button type="button" className="button primary" disabled={requesting || (!isManual && locatingPreview && permission !== 'granted')} onClick={() => isManual ? start('manual') : withGps(position => start('gps', position))}>{requesting?'Localizando…':'Gravar atividade'}</button>
       </div>
     </footer>
     {showExercise && <Modal title="Selecionar Exercício" close={() => setShowExercise(false)}>
@@ -417,18 +499,15 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
             disabled={requesting} onClick={() => setSport(item)}><SportIcon sport={item}/><strong>{item}</strong></button>)}
         </div>
       </section>)}
-      <h2>Como registrar</h2>
-      {!gpsSupported || !canRecordRoute ? <p className="muted">{tracksDistance ? 'Registre o tempo e informe a distância ao terminar.' : 'Esta modalidade registra o tempo ativo.'}</p>
-        : <fieldset className="workout-mode" disabled={requesting}><PillTabs label="Modo de gravação" items={['GPS', 'Sem trajeto'] as const} value={mode} set={setMode}/></fieldset>}
+      {isManual && <p className="muted">{tracksDistance ? 'Sem GPS. Você pode informar a distância no histórico.' : 'Esta modalidade registra o tempo ativo.'}</p>}
       {!isManual && <div className="location-status" role="status"><Crosshair size={19}/><span>{gpsMessage ?? (permission === 'granted' ? 'Localização autorizada' : 'Autorize a localização para usar o GPS.')}</span></div>}
       {!isManual && <p className="muted gps-note">O mapa carrega imagens da região exibida. O percurso fica privado.</p>}
       {portable && <p className="muted gps-note">Para usar o GPS, abra ou instale o SportLife pelo navegador em HTTPS.</p>}
-      {!isManual && <div className="stack compact"><div className="caption-icon"><span className="icon-tile rose"><Activity size={20}/></span><div><h2>Preferências de treino</h2><p>Avisos a cada quilômetro</p></div></div>
-      <div className="stack compact">{(['audio','vibration'] as const).map(key => <label className="check-line" key={key}><input type="checkbox" checked={state.settings[key]} onChange={e => change(s => ({...s, settings: {...s.settings, [key]: e.target.checked}}))}/>{key === 'audio' ? 'Áudio' : 'Vibração'}</label>)}</div>
+      {!isManual && <div className="stack compact">
       {estimatesCalories && (isProfileWeight(profileWeight)
         ? <p className="muted gps-note">A estimativa de calorias usa o peso do seu perfil.</p>
         : <p className="muted gps-note">Para estimar calorias, <Link className="text-button" to={accountId ? '/onboarding' : '/settings'}>informe seu peso no perfil</Link>.</p>)}
-      <p className="muted">Durante a gravação com GPS, mantenha esta aba aberta e a tela ativa.</p></div>}
+      <p className="muted">O GPS funciona sem internet. Ao bloquear a tela ou trocar de app, o sistema pode suspender a localização.</p></div>}
         <button type="button" className="button primary" onClick={() => setShowExercise(false)}>Confirmar</button>
       </div>
     </Modal>}
@@ -452,17 +531,14 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
         {session.mode === 'gps' && (route.length
           ? <WorkoutMap sections={route}/>
           : <div className="route-box"><div className="route-empty" role="status"><MapPin size={24}/><span>Nenhum ponto de GPS registrado.</span></div></div>)}
-        {session.status === 'review' && <form className="stack compact" onSubmit={save}>
-          <label>Nome do treino<input name="title" value={session.reviewTitle ?? session.sport} disabled={saving} onChange={e => setSession({...session, reviewTitle:e.target.value})} maxLength={80} required/></label>
-          {session.mode === 'manual' && tracksDistance && <label>Distância registrada (km)<input type="number" inputMode="decimal" min={0} max={1000} step=".01" value={session.manualKm ?? ''} disabled={saving} onChange={e => setSession({...session, manualKm:e.target.value ? Number(e.target.value) : undefined})}/></label>}
-          <p className="muted">{accountId ? 'O treino fica no histórico privado da sua conta.' : 'O treino é salvo neste navegador. Você pode compartilhar depois pelo histórico.'}</p>
-          {saveError && <p className="info danger" role="alert">{saveError}</p>}
-          <div className="actions"><button className="button primary" disabled={saving}><CircleCheck size={17}/>{saving ? 'Salvando…' : 'Salvar treino'}</button><button type="button" className="button secondary" disabled={saving} onClick={() => setDiscard(true)}>Descartar</button></div>
-        </form>}
+        {session.status === 'review' && <div className="stack compact">
+          {saveError ? <><p className="info danger" role="alert">{saveError}</p>
+          <button type="button" className="button primary" disabled={saving} onClick={()=>void save()}>Tentar salvar novamente</button></>
+          : <p role="status">Salvamento pendente. Aguardando confirmação do histórico…</p>}
+        </div>}
       </section>
       <section className="panel roomy"><div className="caption-icon"><span className="icon-tile violet"><Timer size={21}/></span><div><h2>Descanso</h2><p>Cronômetro independente</p></div></div>{restControls}</section>
     </div>
-    {discard && <Modal title="Descartar este treino?" close={() => setDiscard(false)}><p>Os dados desta atividade serão removidos.</p><div className="actions"><button className="button secondary" onClick={() => setDiscard(false)}>Voltar</button><button className="button primary" onClick={clear}>Descartar</button></div></Modal>}
   </>
 }
 
@@ -493,25 +569,55 @@ export function HistoryPage() {
 
 export function WorkoutDetail() {
   const {id} = useParams()
-  const {state, change, message} = useSport()
+  const {state, change, message,community} = useSport()
   const navigate = useNavigate()
+  const location=useLocation()
+  const [targets,setTargets]=useState<string[]>([])
+  const [syncIssue,setSyncIssue]=useState(false)
+  useEffect(()=>id?community?.watchShares(id,setTargets,()=>setSyncIssue(true)):undefined,[id,community])
+  const published=community?targets.length>0:state.posts.some(p=>p.mine && p.workoutId===id)
+  const [ask,setAsk]=useState(!!location.state?.finished)
+  async function retract(remove=false) {
+    if(!id)return
+    try {
+      if(community)await community.withdraw(id)
+      change(s=>({...s,workouts:remove?s.workouts.filter(x=>x.id!==id):s.workouts,posts:s.posts.filter(p=>p.workoutId!==id)}))
+      message(remove?'Treino excluído.':'Publicação retirada.')
+      if(remove)navigate('/history')
+    }catch{message('Não foi possível confirmar a remoção. Tente novamente.')}
+  }
   const [modal, setModal] = useState<'edit' | 'delete' | 'share' | null>(null)
   const workout = state.workouts.find(w => w.id === id)
   if (!workout) return <Empty icon={Activity} title="Atividade indisponível" action={<Link className="button secondary" to="/history">Voltar ao histórico</Link>}/>
   const w = workout
   const tracksDistance = sportTracksDistance(w.sport)
-  return <><Heading title={w.title} subtitle={`${w.sport} · ${shortDate(w.date)} · ${w.quality === 'manual' ? 'Não verificado' : w.quality === 'review' ? 'Em revisão' : w.id.startsWith('demo-') ? 'Exemplo' : 'GPS verificado'}`} action={<Link className="button secondary" to="/history">Histórico</Link>}/>
-    <div className="detail-grid"><section className="panel roomy"><div className="panel-heading"><div className="caption-icon"><SportIcon sport={w.sport}/><h2>Resumo do treino</h2></div><span className="badge">Privado</span></div><div className="recording-metrics">{tracksDistance && <div><strong>{km(w.distance)} km</strong><span>Distância</span></div>}<div><strong>{formatClock(w.seconds)}</strong><span>Tempo ativo</span></div>{tracksDistance && <div><strong>{pace(w.seconds,w.distance)}</strong><span>Pace (min/km)</span></div>}</div>
+  return <><Heading title={w.title} subtitle={`${w.sport} · ${shortDate(w.date)} · ${w.quality === 'manual' ? 'Não verificado' : w.quality === 'review' ? 'Em revisão' : w.id.startsWith('demo-') ? 'Exemplo' : 'GPS verificado'}`} action={<Link className="button secondary" to="/history">Histórico</Link>}/>{import.meta.env.MODE==='github-pages'&&<Podium/>}
+    <div className="detail-grid"><section className="panel roomy"><div className="panel-heading"><div className="caption-icon"><SportIcon sport={w.sport}/><h2>Resumo do treino</h2></div><span className="badge">{published?"Publicado":syncIssue?"Histórico":"Privado"}</span></div><div className="recording-metrics">{tracksDistance && <div><strong>{km(w.distance)} km</strong><span>Distância</span></div>}<div><strong>{formatClock(w.seconds)}</strong><span>Tempo ativo</span></div>{tracksDistance && <div><strong>{pace(w.seconds,w.distance)}</strong><span>Pace (min/km)</span></div>}</div>
     <SavedWorkoutMap sport={w.sport} points={w.points}/>
     {tracksDistance && <p className="muted">Ganho de elevação {w.ascent === null ? 'indisponível' : `${w.ascent} m`}</p>}
-    <div className="actions"><button className="button primary" onClick={() => setModal('share')}>Compartilhar</button><button className="button secondary" onClick={() => setModal('edit')}>Editar título</button><button className="icon-button" title="Excluir treino" aria-label="Excluir treino" onClick={() => setModal('delete')}><Trash2 size={18}/></button></div></section>
+    {syncIssue&&<p role="status">Não foi possível consultar as publicações.</p>}
+    {ask&&!published&&<p>Treino salvo no histórico. Deseja publicar?</p>}
+    <div className="actions">
+    <button className="button primary" onClick={()=>setModal('share')}>{published?'Compartilhar':'Publicar'}</button>
+    {ask&&!published&&<button className="button secondary" onClick={()=>{setAsk(false);navigate(location.pathname,{replace:true});message('Treino mantido no histórico privado.')}}>Não publicar</button>}
+    {published&&<button className="button secondary" onClick={()=>void retract()}>Retirar publicações</button>}
+    <button className="button secondary" onClick={() => setModal('edit')}>Editar treino</button><button className="icon-button" title="Excluir treino" aria-label="Excluir treino" onClick={() => setModal('delete')}><Trash2 size={18}/></button></div></section>
     {tracksDistance && <section className="panel roomy"><h2>Parciais</h2>{w.splits.length ? <div className="stack compact">{w.splits.map((s,i) => <div className="line-row" key={i}><span>{i + 1} · {km(s.metres)} km</span><strong>{formatClock(s.seconds)}</strong></div>)}</div> : <p className="muted">Nenhuma parcial registrada.</p>}</section>}</div>
     {modal && <Modal title={modal === 'edit' ? 'Editar treino' : modal === 'delete' ? 'Excluir treino?' : 'Publicar na comunidade'} close={() => setModal(null)}>
-      {modal === 'delete' ? <><p>O treino e as publicações vinculadas serão removidos.</p><div className="actions"><button className="button secondary" onClick={() => setModal(null)}>Cancelar</button><button className="button primary" onClick={() => {change(s => ({...s, workouts: s.workouts.filter(x => x.id !== w.id), posts: s.posts.filter(p => p.workoutId !== w.id)})); message('Treino excluído.'); navigate('/history')}}>Excluir</button></div></> :
-      modal === 'edit' ? <form className="stack" onSubmit={e => {const title = String(dataOf(e).get('title')).trim(); if (title) {change(s => ({...s, workouts: s.workouts.map(x => x.id === w.id ? {...x, title} : x)})); setModal(null)}}}><label>Título<input required name="title" maxLength={80} defaultValue={w.title}/></label><div className="actions"><button type="button" className="button secondary" onClick={() => setModal(null)}>Cancelar</button><button className="button primary">Salvar</button></div></form> :
-      <form className="stack" onSubmit={e => {const values = dataOf(e); const id = uid(); const share = values.get('share') === 'map' && w.points.length > 1 ? 'map' : 'numbers'; change(s => ({...s, posts: [{id, author: state.settings.name, initials: 'EU', date: new Date().toISOString(), text: String(values.get('text')).trim(), likes: 0, comments: [], mine: true, workoutId: w.id, share}, ...s.posts]})); navigate('/community'); message('Atividade publicada neste dispositivo.')}}>
-        <label>O que compartilhar<Select name="share"><option value="numbers">Só os números</option>{w.points.length > 1 && <option value="map">Mapa + números</option>}</Select></label><label>Legenda<textarea name="text" maxLength={600} placeholder="Conte como foi o treino"/></label><div className="actions"><button type="button" className="button secondary" onClick={() => setModal(null)}>Cancelar</button><button className="button primary">Publicar</button></div>
-      </form>}
+      {modal === 'delete' ? <><p>O treino e as publicações vinculadas serão removidos.</p><div className="actions"><button className="button secondary" onClick={() => setModal(null)}>Cancelar</button><button className="button primary" onClick={()=>void retract(true)}>Excluir</button></div></> :
+      modal === 'edit' ? <form className="stack" onSubmit={e=>{
+        const data=dataOf(e)
+        const title=String(data.get('title')).trim()
+        const distance=data.has('km')?Number(data.get('km'))*1000:w.distance
+        if(title&&Number.isFinite(distance)&&distance>=0&&distance<=1e6){
+          change(s=>({...s,workouts:s.workouts.map(x=>x.id===w.id?{...x,title,distance}:x)}))
+          setModal(null)
+        }
+      }}>
+        <label>Título<input required name="title" maxLength={80} defaultValue={w.title}/></label>
+        {tracksDistance&&w.quality==='manual'&&!w.points.length&&<label>Distância registrada (km)<input name="km" type="number" min="0" max="1000" step="0.001" inputMode="decimal" defaultValue={w.distance/1000}/></label>}
+        <div className="actions"><button type="button" className="button secondary" onClick={() => setModal(null)}>Cancelar</button><button className="button primary">Salvar</button></div></form> :
+      <PublishForm w={w} close={()=>{setModal(null);setAsk(false)}}/>}
     </Modal>}
   </>
 }
@@ -520,7 +626,7 @@ export function RecordsPage() {
   const {state} = useSport()
   const distances = [1000, 5000, 10000, 21097.5, 42195]
   const candidates = state.workouts.filter(w => w.quality === 'verified' && w.sport === 'Corrida' && w.points.length).map(w => ({w, sections: measure(w.sport, w.points).sections}))
-  return <><Heading title="Recordes pessoais" subtitle="Melhores marcas em trechos contínuos de corrida." action={<Link className="button secondary" to="/history">Histórico</Link>}/>
+  return <><Heading title="Recordes pessoais" subtitle="Melhores marcas em trechos contínuos de corrida." action={<Link className="button secondary" to="/history">Histórico</Link>}/>{import.meta.env.MODE==='github-pages'&&<Podium/>}
     <div className="card-grid">{distances.map((distance, i) => {
       const best = candidates.map(({w, sections}) => ({w, time: bestContinuous(sections, distance)})).filter(r => r.time != null).sort((a,b) => a.time! - b.time!)[0]
       return <section className="panel roomy" key={distance}><span className="icon-tile amber"><Flag size={20}/></span><h2>{['1 km','5 km','10 km','Meia maratona','Maratona'][i]}</h2>{best ? <Link className="text-gradient record-value" to={`/history/${best.w.id}`}>{formatClock(best.time!)}</Link> : <p className="muted">Sem recorde registrado</p>}</section>

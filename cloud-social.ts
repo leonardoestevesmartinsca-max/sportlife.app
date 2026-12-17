@@ -1,0 +1,100 @@
+import {writeBatch,deleteDoc,collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
+import type {Club,Workout,Post} from './model'
+import type {Published} from './rankings'
+
+export type SharedClub = Club & {owner:string; count:number}
+type Failure=()=>void
+const clubs='sportlife_clubs'
+const feed='sportlife_feed'
+export function community(db:Firestore,uid:string) {
+  const clubRef=(id:string)=>doc(db,clubs,id)
+  const member=(id:string,user=uid)=>doc(clubRef(id),'members',user)
+  const application=(id:string,user=uid)=>doc(clubRef(id),'requests',user)
+  const shares=(id:string)=>id ? collection(clubRef(id),'activities') : collection(db,feed)
+  const receipt=(id:string)=>doc(db,'sportlife_private_v1',uid,'shared',id)
+  return {
+    watchClubs(update:(rows:SharedClub[])=>void,fail:Failure) {
+      const listeners=new Map<string,()=>void>()
+      const joined=new Set<string>()
+      let rows:SharedClub[]=[]
+      const emit=()=>update(rows.map(row=>({...row,joined:row.mine||joined.has(row.id)})))
+      const off=onSnapshot(collection(db,clubs),{includeMetadataChanges:true},snapshot=>{
+        if(snapshot.metadata.hasPendingWrites)return
+        rows=snapshot.docs.map(d=>({...d.data(),id:d.id,mine:d.data().owner===uid}) as SharedClub)
+        for(const [id,stop] of listeners) if(!rows.some(c=>c.id===id)){stop();listeners.delete(id);joined.delete(id)}
+        for(const c of rows) if(!listeners.has(c.id)&&!c.mine) listeners.set(c.id,onSnapshot(member(c.id),{includeMetadataChanges:true},d=>{
+          if(d.metadata.hasPendingWrites)return
+          if(d.exists())joined.add(c.id);else joined.delete(c.id)
+          emit()
+        },fail))
+        emit()
+      },fail)
+      return ()=>{off();listeners.forEach(stop=>stop())}
+    },
+    async create(c:Club) {
+      const {name,sport,city,description,closed,cityId,uf,image}=c
+      await runTransaction(db,async tx=>{
+        tx.set(clubRef(c.id),{name,sport,city,description,...(cityId?{cityId,uf,image:image??''}:{}),closed:!!closed,count:1,owner:uid,lastMember:uid})
+        tx.set(member(c.id),{since:serverTimestamp()})
+      })
+    },
+    block(other:string){return setDoc(doc(db,'sportlife_directory',uid,'blocks',other),{since:serverTimestamp()})},
+    post(post:Post){
+      const batch=writeBatch(db)
+      batch.set(doc(db,'sportlife_messages',uid+'_'+post.id),{athlete:uid,caption:post.text,image:post.image||'',published:serverTimestamp()})
+      const chunks=JSON.stringify(post).match(/[\s\S]{1,140000}/gu)||[]
+      chunks.forEach((content,i)=>batch.set(doc(db,'sportlife_private_v1',uid,'entries','posts_'+post.id+'_'+String(i).padStart(5,'0')),{content}))
+      return batch.commit()
+    },
+    refuse(id:string,user:string){return deleteDoc(application(id,user))},
+    request(id:string){return setDoc(application(id),{requested:serverTimestamp()})},
+    membership(id:string,join:boolean,user=uid) {
+      return runTransaction(db,async tx=>{
+
+        const m=await tx.get(member(id,user))
+        if(m.exists()===join)return
+        if(join)tx.set(member(id,user),{since:serverTimestamp()})
+        else tx.delete(member(id,user))
+        if(user!==uid)tx.delete(application(id,user))
+        tx.update(clubRef(id),{count:increment(join?1:-1),lastMember:user})
+      })
+    },
+    watchRequests(id:string,update:(users:string[])=>void,fail:Failure) {
+      return onSnapshot(collection(clubRef(id),'requests'),s=>update(s.docs.map(d=>d.id)),fail)
+    },
+    watchMembers(id:string,update:(m:Map<string,number>)=>void,fail:Failure) {
+      return onSnapshot(collection(clubRef(id),'members'),s=>update(new Map(s.docs.map(d=>[d.id,d.get('since')?.toMillis()??Infinity]))),fail)
+    },
+    watchFeed(id:string,update:(rows:Published[])=>void,fail:Failure,from?:number) {
+      const ref=from===undefined?query(shares(id),orderBy('published','desc'),limit(50)):query(shares(id),where('completed','>=',from))
+      return onSnapshot(ref,{includeMetadataChanges:true},s=>{
+        if(s.metadata.hasPendingWrites)return
+        update(s.docs.map(d=>({...d.data(),published:d.get('published').toMillis()}) as Published))
+      },fail)
+    },
+    watchShares(workout:string,update:(ids:string[])=>void,fail:Failure) {
+      return onSnapshot(receipt(workout),s=>update(s.data()?.targets??[]),fail)
+    },
+    async publish(w:Workout,id:string,caption:string,trace:string) {
+      if(navigator.onLine===false)throw Error('offline')
+      await runTransaction(db,async tx=>{
+        const receiptDoc=await tx.get(receipt(w.id))
+        const targets:string[]=receiptDoc.data()?.targets??[]
+        if(targets.includes(id))return
+        const ref=doc(shares(id),uid+'_'+w.id)
+        tx.set(ref,{athlete:uid,workoutId:w.id,completed:Math.min(Date.parse(w.savedAt||w.date),Date.now()),sport:w.sport,
+          seconds:w.seconds,distance:w.distance,caption,trace,published:serverTimestamp()})
+        tx.set(receipt(w.id),{targets:[...targets,id]})
+      })
+    },
+    async withdraw(workout:string,target?:string) {
+      await runTransaction(db,async tx=>{
+        const row=await tx.get(receipt(workout))
+        const targets:string[]=row.data()?.targets??[]
+        for(const id of targets)if(target===undefined||target===id)tx.delete(doc(shares(id),uid+'_'+workout))
+        if(target===undefined)tx.delete(receipt(workout))
+        else tx.set(receipt(workout),{targets:targets.filter(id=>id!==target)})
+      })
+    }
+  }
+}

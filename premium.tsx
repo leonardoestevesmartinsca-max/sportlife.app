@@ -38,14 +38,17 @@ export function PremiumAccessProvider({children}:{children:ReactNode}) {
   const [access,setAccess]=useState<Access>(location.protocol==='file:'?'unavailable':'loading')
 
   useEffect(()=>{
-    if (import.meta.env.MODE==='github-pages') { setAccess('free'); return }
+
     if (location.protocol==='file:') return
     let request:AbortController|undefined
     function check() {
       request?.abort()
       const controller=new AbortController()
       request=controller
-      accountRequest<{premium:boolean}>('premium/access','GET',undefined,controller.signal)
+      const result=import.meta.env.MODE==='github-pages'
+        ? import('./firebase-premium').then(async api=>({premium:await api.access()}))
+        : accountRequest<{premium:boolean}>('premium/access','GET',undefined,controller.signal)
+      result
         .then(value=>{
           if (!controller.signal.aborted) setAccess(value.premium===true?'premium':value.premium===false?'free':'unavailable')
         })
@@ -101,7 +104,10 @@ export function usePremiumCatalog<K extends keyof Catalog>(kind:K,enabled:boolea
       return
     }
     const controller=new AbortController()
-    accountRequest<Catalog[K]>('premium/'+kind,'GET',undefined,controller.signal).then(data=>{
+    const result=import.meta.env.MODE==='github-pages'
+      ? import('./firebase-premium').then(api=>api.catalog(kind))
+      : accountRequest<Catalog[K]>('premium/'+kind,'GET',undefined,controller.signal)
+    result.then(data=>{
       if (!controller.signal.aborted) setState({kind:'ready',data})
     }).catch(error=>{
       if (controller.signal.aborted) return
