@@ -36,7 +36,9 @@ export function ClubsRanking({clubs}:{clubs:Club[]}){
 export function JoinClub({club}:{club:Club}){
   const {community,message,cloudUid}=useSport()
   const [busy,setBusy]=useState(false)
+  const [requests,setRequests]=useState<string[]>([])
   const [error,setError]=useState('')
+  useEffect(()=>club.mine&&club.closed?community?.watchRequests(club.id,setRequests,()=>setError(problem)):undefined,[community,club.id,club.closed,club.mine])
   async function handle(user?:string){
     if(!community||busy)return
     setBusy(true)
@@ -49,8 +51,8 @@ export function JoinClub({club}:{club:Club}){
     }catch{setError(problem)}finally{setBusy(false)}
   }
   return <>{club.mine?<><span className="badge">Criador</span>
-</>
-    :<button disabled={busy} className="button primary" onClick={()=>handle()}>{club.joined?'Sair do clube':'Entrar'}</button>}
+    {requests.map(user=><button key={user} className="button secondary" disabled={busy} onClick={()=>handle(user)}>Aceitar {alias(user)}</button>)}</>
+    :<button disabled={busy} className="button primary" onClick={()=>handle()}>{club.joined?'Sair do clube':club.closed?'Solicitar entrada':'Participar do clube'}</button>}
     {club.closed&&!club.joined&&cloudUid&&<small>Seu identificador é {alias(cloudUid)}.</small>}
     {error&&<p role="alert">{error}</p>}</>
 }
@@ -131,14 +133,14 @@ export function PublishForm({w,close}:{w:Workout;close:()=>void}){
     const show=values.get('share')==='map' && w.points.length>1
     setBusy(true);setIssue('')
     try{
-      if(community)await community.publish(w,club,text,show?silhouette(w):'')
+      if(community && club)await community.publish(w,club,text,show?silhouette(w):'')
       else change(s=>({...s,posts:[{id:'shared-'+w.id+'-'+club,author:state.settings.name,initials:'EU',date:new Date().toISOString(),text,likes:0,comments:[],mine:true,workoutId:w.id,club:club||undefined,share:show?'map':'numbers'},...s.posts.filter(p=>!(p.mine&&p.workoutId===w.id&&(p.club||'')===club))]}))
-      message(community?'Treino publicado.':'Publicado nesta demonstração.')
+      message(community?(club?'Treino publicado no clube.':'Treino salvo na sua conta.'):'Publicado nesta demonstração.')
       navigate(club?'/clubs/'+club:'/community')
     }catch{setIssue('Não foi possível confirmar a publicação. O treino está salvo. Tente publicar novamente.');setBusy(false)}
   }
   return <form className="stack" onSubmit={submit}>
-    <label>Onde publicar<Select name="club" value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Comunidade</option>
+    <label>Onde publicar<Select name="club" value={destination} onChange={e=>setDestination(e.target.value)}><option value="">{community ? "Minha conta" : "Comunidade"}</option>
       {(community?shared:clubs).filter(c=>c.joined||c.mine).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
     </Select></label>
     <p className="muted">{community?'A publicação mostra sua modalidade, data e métricas com um identificador de atleta. Somente treinos enviados ao clube contam no ranking.':'A publicação fica nesta demonstração.'}</p>

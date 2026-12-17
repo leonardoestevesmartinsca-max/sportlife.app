@@ -1,3 +1,0 @@
-# Ativação da API social
-A aplicação publicada na raiz continua no Build 001 durante a preparação do Build 002 em fonte/. O arquivo render.yaml descreve uma opção de serviço Node gratuito no Render. Conecte o repositório por Blueprint na conta do proprietário. No serviço, configure o arquivo secreto sportlife-runtime.json com uma identidade de execução autorizada apenas para o acesso ao Firestore necessário ao backend. Mantenha as credenciais fora do repositório. Um serviço gratuito pode suspender por inatividade.
-Com a URL atribuída ao serviço, teste autorização, recusas de acesso e respostas com contas de teste. Depois configure a origem HTTPS na compilação, valide as regras e publique conforme docs/build-002.md.

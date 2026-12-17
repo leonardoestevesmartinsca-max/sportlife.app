@@ -1,5 +1,4 @@
 import {readJournal,persistJournal,removeJournal} from './workout-journal'
-import {Podium} from './podium'
 import { PublishForm } from './sharing'
 import {favorite} from './favorite-sport'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -591,7 +590,7 @@ export function WorkoutDetail() {
   if (!workout) return <Empty icon={Activity} title="Atividade indisponível" action={<Link className="button secondary" to="/history">Voltar ao histórico</Link>}/>
   const w = workout
   const tracksDistance = sportTracksDistance(w.sport)
-  return <><Heading title={w.title} subtitle={`${w.sport} · ${shortDate(w.date)} · ${w.quality === 'manual' ? 'Não verificado' : w.quality === 'review' ? 'Em revisão' : w.id.startsWith('demo-') ? 'Exemplo' : 'GPS verificado'}`} action={<Link className="button secondary" to="/history">Histórico</Link>}/>{import.meta.env.MODE==='github-pages'&&<Podium/>}
+  return <><Heading title={w.title} subtitle={`${w.sport} · ${shortDate(w.date)} · ${w.quality === 'manual' ? 'Não verificado' : w.quality === 'review' ? 'Em revisão' : w.id.startsWith('demo-') ? 'Exemplo' : 'GPS verificado'}`} action={<Link className="button secondary" to="/history">Histórico</Link>}/>
     <div className="detail-grid"><section className="panel roomy"><div className="panel-heading"><div className="caption-icon"><SportIcon sport={w.sport}/><h2>Resumo do treino</h2></div><span className="badge">{published?"Publicado":syncIssue?"Histórico":"Privado"}</span></div><div className="recording-metrics">{tracksDistance && <div><strong>{km(w.distance)} km</strong><span>Distância</span></div>}<div><strong>{formatClock(w.seconds)}</strong><span>Tempo ativo</span></div>{tracksDistance && <div><strong>{pace(w.seconds,w.distance)}</strong><span>Pace (min/km)</span></div>}</div>
     <SavedWorkoutMap sport={w.sport} points={w.points}/>
     {tracksDistance && <p className="muted">Ganho de elevação {w.ascent === null ? 'indisponível' : `${w.ascent} m`}</p>}
@@ -626,7 +625,7 @@ export function RecordsPage() {
   const {state} = useSport()
   const distances = [1000, 5000, 10000, 21097.5, 42195]
   const candidates = state.workouts.filter(w => w.quality === 'verified' && w.sport === 'Corrida' && w.points.length).map(w => ({w, sections: measure(w.sport, w.points).sections}))
-  return <><Heading title="Recordes pessoais" subtitle="Melhores marcas em trechos contínuos de corrida." action={<Link className="button secondary" to="/history">Histórico</Link>}/>{import.meta.env.MODE==='github-pages'&&<Podium/>}
+  return <><Heading title="Recordes pessoais" subtitle="Melhores marcas em trechos contínuos de corrida." action={<Link className="button secondary" to="/history">Histórico</Link>}/>
     <div className="card-grid">{distances.map((distance, i) => {
       const best = candidates.map(({w, sections}) => ({w, time: bestContinuous(sections, distance)})).filter(r => r.time != null).sort((a,b) => a.time! - b.time!)[0]
       return <section className="panel roomy" key={distance}><span className="icon-tile amber"><Flag size={20}/></span><h2>{['1 km','5 km','10 km','Meia maratona','Maratona'][i]}</h2>{best ? <Link className="text-gradient record-value" to={`/history/${best.w.id}`}>{formatClock(best.time!)}</Link> : <p className="muted">Sem recorde registrado</p>}</section>

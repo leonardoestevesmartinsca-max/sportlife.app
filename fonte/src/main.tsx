@@ -10,8 +10,6 @@ import { Dashboard } from './dashboard'
 import { WorkoutPage, WorkoutDetail, HistoryPage, RecordsPage } from './workout'
 import { WellnessPage } from './health/page'
 import { AccountWellness } from './health/account'
-import {GeneralEvents} from './club-manage'
-import {AthletePage} from './public-community'
 import { GoalsPage, MedalsPage, SettingsPage, ProfilePage, NotificationsPage, SubscriptionPage, AuthPage } from './athlete'
 import { CommunityPage, ClubsPage, ClubDetail, ChallengesPage } from './social'
 import { MealPlansPage, RecipesPage, ShoppingPage, StretchingPage, SavedPage, TrainingPage } from './routine'
@@ -170,7 +168,7 @@ export function App() {
   const Router = location.protocol === 'file:' || import.meta.env.MODE === 'github-pages' ? HashRouter : BrowserRouter
   const content = <ScheduleProvider><PremiumAccessProvider><Routes>
     <Route element={<Layout/>}>
-      <Route path="events" element={<GeneralEvents/>}/><Route index element={<Dashboard/>}/><Route path="athletes/:id" element={<AthletePage/>}/>
+      <Route index element={<Dashboard/>}/>
       <Route path="workout" element={<WorkoutPage/>}/>
       <Route path="history" element={<HistoryPage/>}/>
       <Route path="history/:id" element={<WorkoutDetail/>}/>
