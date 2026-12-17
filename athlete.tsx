@@ -1,4 +1,3 @@
-import {Region} from './region'
 import { FavoriteSport, favorite } from './favorite-sport'
 import { clearProfilePhoto, ProfileAvatar, ProfilePhotoEditor } from './profile-photo'
 import { useState, type FormEvent } from 'react'
@@ -6,7 +5,7 @@ import { Activity, Award, Bell, Check, Crown, Dumbbell, HeartPulse, History, Plu
 import { Link, useParams } from 'react-router-dom'
 import { usePremiumAccess } from './premium'
 import { premiumOffer, priceInReais } from './plan-pricing.mjs'
-import { isProfileWeight, sports, sportTracksDistance, streakFor, weeklyCount } from './domain.mjs'
+import { isProfileWeight, sports, sportTracksDistance, streakFor } from './domain.mjs'
 import { WorkoutRows } from './dashboard'
 import { day, initialState, km, number, shortDate, uid, workoutDay, type Goal, type Sport, type Workout } from './model'
 import { useSport } from './store'
@@ -41,11 +40,6 @@ export function GoalsPage() {
     message('Meta criada.')
   }
   return <><Heading title="Metas e conquistas" subtitle="Acompanhe suas metas de distância, tempo e frequência." action={<div className="actions"><Link className="button secondary" to="/medals"><Award size={18}/>Medalhas</Link><button className="button primary" onClick={() => {setError(''); setGoalSport('Corrida'); setOpen(true)}}><Plus size={18}/>Nova meta</button></div>}/>
-    <form className="panel roomy stack compact" onSubmit={e=>{
-      const count=Number(dataOf(e).get('weekly'))
-      if(Number.isInteger(count)&&count>0&&count<=100){change(s=>({...s,settings:{...s.settings,weeklySessions:count}}));message('Meta semanal salva.')}
-    }}><h2>Meta semanal</h2><p>{weeklyCount(state.workouts,state.settings.zone,today)} treinos concluídos{state.settings.weeklySessions?' de '+state.settings.weeklySessions:''} · segunda a domingo</p>
-      <label>Treinos por semana<input name="weekly" type="number" min="1" max="100" required defaultValue={state.settings.weeklySessions}/></label><button className="button secondary">Salvar meta semanal</button></form>
     {!state.goals.length && <Empty icon={Target} title="Você ainda não tem metas" detail="Crie uma meta por esporte, período e distância, frequência ou tempo ativo."/>}
     <div className="card-grid">{state.goals.map(goal => {
       const {eligible, criteria} = statsFor(goal, state.workouts, state.settings.zone)
@@ -123,16 +117,16 @@ export function SettingsPage() {
     }
     const zone = String(form.get('zone'))
     const nav = form.get('nav') === 'top' ? 'top' : 'bottom'
-    change(s => ({...s, settings: {...s.settings, name, zone, nav, profileWeightKg, region:{country:String(form.get('country')||''),uf:String(form.get('uf')||''),cityId:String(form.get('cityId')||'')}, favoriteSport:favorite(form.get("favoriteSport"))}}))
+    change(s => ({...s, settings: {...s.settings, name, zone, nav, profileWeightKg, favoriteSport:favorite(form.get("favoriteSport"))}}))
     message('Preferências salvas.')
   }
   return <><Heading title="Configurações" subtitle="Preferências e dados pessoais"/><div className="detail-grid">
     <section className="panel roomy"><h2>Perfil e preferências</h2><form className="stack" onSubmit={updateProfile}>
       <label>Nome de exibição<input name="name" defaultValue={state.settings.name} maxLength={60} required/></label><label>Fuso horário<Select name="zone" defaultValue={state.settings.zone}>{['America/Sao_Paulo','America/Manaus','America/Fortaleza','America/Recife','America/Rio_Branco','Europe/Lisbon','UTC'].map(zone => <option key={zone}>{zone}</option>)}</Select></label>
       <ProfileWeightField weightKg={state.settings.profileWeightKg}/><FavoriteSport key={state.settings.favoriteSport} initial={state.settings.favoriteSport}/>
-      <Region initial={state.settings.region}/><label>Navegação no celular<Select name="nav" defaultValue={state.settings.nav}><option value="bottom">Inferior</option><option value="top">Superior</option></Select></label><button className="button primary">Salvar preferências</button>
+      <label>Navegação no celular<Select name="nav" defaultValue={state.settings.nav}><option value="bottom">Inferior</option><option value="top">Superior</option></Select></label><button className="button primary">Salvar preferências</button>
     </form>
-    <div className="stack compact">{(['private','audio','vibration','notifications'] as const).map(key => <label className="check-line" key={key}><input type="checkbox" checked={state.settings[key]} onChange={e => change(s => ({...s, settings: {...s.settings, [key]: e.target.checked}}))}/>{{private:'Perfil privado',audio:'Aviso de voz a cada quilômetro',vibration:'Vibração durante o treino',notifications:'Notificações no app'}[key]}</label>)}<label className="check-line"><input type="checkbox" disabled={!state.settings.audio} checked={!!state.settings.announcePace} onChange={e=>{const on=e.target.checked;change(s=>({...s,settings:{...s.settings,announcePace:on}}))}}/>Incluir o pace no aviso por quilômetro</label></div></section>
+    <div className="stack compact">{(['private','audio','vibration','notifications'] as const).map(key => <label className="check-line" key={key}><input type="checkbox" checked={state.settings[key]} onChange={e => change(s => ({...s, settings: {...s.settings, [key]: e.target.checked}}))}/>{{private:'Perfil privado',audio:'Áudio durante o treino',vibration:'Vibração durante o treino',notifications:'Notificações no app'}[key]}</label>)}</div></section>
     <div className="stack"><section className="panel roomy"><h2>Dados de saúde</h2><Link className="text-button" to="/wellness?tab=dados">Abrir consentimento e privacidade</Link></section><section className="panel roomy"><h2>Seus dados</h2><p className="muted">{import.meta.env.MODE==='github-pages' ? 'Seus registros pessoais ficam na sua conta.' : 'A demonstração guarda os registros neste navegador.'}</p><div className="actions"><button className="button secondary" onClick={download}>Exportar JSON</button>{import.meta.env.MODE==='github-pages' ? <Link className="button secondary" to="/account">Minha conta</Link> : <button className="button secondary" onClick={() => setReset(true)}>Limpar dados locais</button>}{location.protocol !== 'file:' && import.meta.env.MODE!=='github-pages' && <>
       <Link className="text-button" to="/login">Entrar na conta</Link>
       {import.meta.env.PROD && <><a className="text-button" href={import.meta.env.BASE_URL + 'SportLife.html'} download>Baixar app para abrir offline</a><a className="text-button" href={import.meta.env.BASE_URL + 'sportlife-fonte.tar.gz'} download>Baixar fonte do app web</a></>}

@@ -17,8 +17,8 @@ export type Checkin = {day:string;sleep?:SleepEntry;mood?:MoodEntry;pain?:PainEn
 export type HealthPatch = Omit<Checkin,'day'>
 export type Goal = { id: string; title: string; sport: Sport; start: string; end: string; km: number; count: number; minutes: number; canceled?: boolean }
 export type Comment = { id: string; text: string; author: string; mine?: boolean }
-export type Post = { publicMessage?:boolean; id: string; author: string; initials: string; date: string; text: string; likes: number; comments: Comment[]; mine?: boolean; liked?: boolean; image?: string; club?: string; workoutId?: string; share?: 'numbers' | 'map'; color?: string }
-export type Club = { id: string; name: string; sport: Sport; city: string; description: string; members: number; cityId?:string; uf?:string; closed?: boolean; mine?: boolean; image?: string; joined?: boolean }
+export type Post = { id: string; author: string; initials: string; date: string; text: string; likes: number; comments: Comment[]; mine?: boolean; liked?: boolean; image?: string; club?: string; workoutId?: string; share?: 'numbers' | 'map'; color?: string }
+export type Club = { id: string; name: string; sport: Sport; city: string; description: string; members: number; closed?: boolean; mine?: boolean; image?: string; joined?: boolean }
 export type ClubEvent = { id: string; club: string; title: string; day: string; time: string; place: string; rsvp?: 'Vou' | 'Talvez' | 'Não vou' }
 export type ScheduleItem = { id: string; title: string; sport: Sport; day: string; time: string; minutes: number; done?: boolean; workoutId?: string | null; planId?: string | null; timezone?: string }
 export type ShoppingItem = { id: string; label: string; quantity: number; unit: string; checked: boolean; origin: 'Manual' | 'Receita' | 'Plano' }
@@ -27,7 +27,7 @@ export type Meal = { id: string; title: string; time: string; items: MealItem[] 
 export type MealPlan = { id: string; title: string; meals: Meal[]; archived?: boolean }
 export type Notice = { id: string; title: string; description: string; to: string; read?: boolean }
 export type Saved = { id: string; type: 'Post' | 'Clube' | 'Plano' | 'Receita' | 'Alongamento' }
-export type Settings = { region?:{country:string;uf:string;cityId:string}; announcePace?:boolean; weeklySessions?:number; favoriteSport?:Sport; registered?:boolean; photo?:string; name: string; zone: string; private: boolean; waterTarget: number; healthSleepGoal:number; healthBodyModel:string; healthConsent: boolean; consentEvents: { time: string; accepted: boolean; version: string }[]; audio: boolean; vibration: boolean; notifications: boolean; nav: 'bottom' | 'top'; profileWeightKg: number | null }
+export type Settings = { favoriteSport?:Sport; registered?:boolean; photo?:string; name: string; zone: string; private: boolean; waterTarget: number; healthSleepGoal:number; healthBodyModel:string; healthConsent: boolean; consentEvents: { time: string; accepted: boolean; version: string }[]; audio: boolean; vibration: boolean; notifications: boolean; nav: 'bottom' | 'top'; profileWeightKg: number | null }
 export type State = {
   settings: Settings; workouts: Workout[]; water: Log[]; checkins: Checkin[]; goals: Goal[]; posts: Post[]; clubs: Club[]; events: ClubEvent[];
   schedule: ScheduleItem[]; shopping: ShoppingItem[]; meals: MealPlan[]; activeMeal: string; notices: Notice[];

@@ -8,7 +8,7 @@ import { useSport } from './store'
 import { dataOf, Empty, Heading, Modal, PillTabs, SaveButton, Select, SportIcon } from './ui'
 
 import { usePremiumAccess, usePremiumCatalog, type NutritionCatalog, type Recipe, type TrainingCatalog, type TrainingPlan } from './premium'
-const categories = ['Todas','Emagrecimento','Ganho de massa','Alimentação saudável','Alta Proteína','Low Carb','Pré-treino','Vegetarianas','Rápidas']
+const categories = ['Todas','Alta Proteína','Low Carb','Pré-treino','Vegetarianas','Rápidas']
 function appendShopping(current: ShoppingItem[], foods:NutritionCatalog['foods'], rows: {food: string; grams: number; origin: 'Receita'|'Plano'}[]) {
   const merged = [...current]
   for (const row of rows) {

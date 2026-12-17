@@ -1,8 +1,6 @@
 import {ClubsRanking,JoinClub,SharedActivities,useClubs} from './sharing'
 import { compressedPhoto, photoAccept } from './image-upload'
-import {ClubManage} from './club-manage'
-import {AthleteSearch,PublicFeed} from "./public-community"
-import { useEffect,useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { CalendarDays, Flag, Heart, ImagePlus, LockKeyhole, MapPin, MessageCircle, Plus, Search, Shield, Trash2, Trophy, UsersRound } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { sports, sportTracksDistance } from './domain.mjs'
@@ -59,15 +57,13 @@ function Composer({club, close}: {club?: string; close: () => void}) {
       setBusy(true)
       const image = file.size ? await compressedPhoto(file) : undefined
       const newPost: Post = {id: uid(), author: state.settings.name, initials: state.settings.name.split(/\s+/).slice(0,2).map(s => s[0]).join('').toUpperCase(), text, image, likes: 0, comments: [], mine: true, date: new Date().toISOString(), club}
-      if(community && !club && !state.settings.private){
-        await community.post({...newPost,publicMessage:true})
-      }else change(s => ({...s, posts: [newPost, ...s.posts]}))
+      change(s => ({...s, posts: [newPost, ...s.posts]}))
       message(community?'Publicação salva na sua conta.':'Publicação salva neste dispositivo.')
       close()
     } catch (issue) {setError(issue instanceof Error ? issue.message : 'Não foi possível processar a imagem.')}
     finally {setBusy(false)}
   }
-  return <Modal title="Nova publicação" close={close}>{community&&<p>{club||state.settings.private?'Esta publicação ficará na sua conta.':'Atletas autenticados poderão ver esta publicação no feed.'} Para compartilhar um treino, abra o <Link to="/history">histórico</Link> e escolha Publicar.</p>}<form className="stack" onSubmit={submit}><label>Mensagem<textarea name="text" rows={4} maxLength={600} placeholder="Como foi seu treino?"/></label><label><span><ImagePlus size={16}/> Foto (opcional)</span><input type="file" name="image" accept={photoAccept}/></label>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions"><button className="button secondary" type="button" onClick={close}>Cancelar</button><button className="button primary" disabled={busy}>{busy ? 'Processando…' : 'Publicar'}</button></div></form></Modal>
+  return <Modal title="Nova publicação" close={close}>{community&&<p>Textos e fotos ficam nesta conta. Para compartilhar um treino, abra o <Link to="/history">histórico</Link> e escolha Publicar.</p>}<form className="stack" onSubmit={submit}><label>Mensagem<textarea name="text" rows={4} maxLength={600} placeholder="Como foi seu treino?"/></label><label><span><ImagePlus size={16}/> Foto (opcional)</span><input type="file" name="image" accept={photoAccept}/></label>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions"><button className="button secondary" type="button" onClick={close}>Cancelar</button><button className="button primary" disabled={busy}>{busy ? 'Processando…' : 'Publicar'}</button></div></form></Modal>
 }
 
 export function CommunityPage() {
@@ -80,7 +76,7 @@ export function CommunityPage() {
   const emptyDetail = tab === 'Seguindo' ? 'Siga atletas para ver o que eles publicam.' : 'Use Nova publicação para compartilhar um treino.'
   const rows = state.posts.filter(p => !p.club && !state.blocked.includes(p.author) && (tab === 'Geral' || (tab === 'Meu perfil' ? p.mine : state.following.includes(p.author)))).sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
   return <><Heading title="Comunidade" subtitle="Publicações e treinos da comunidade" action={<button className="button primary" onClick={() => setCompose(true)}><Plus size={18}/>Nova publicação</button>}/>
-    {community&&<AthleteSearch/>}<div className="detail-grid social-grid"><div className="stack"><PillTabs items={['Geral','Seguindo','Meu perfil']} value={tab} set={v => {setTab(v); setLimit(10)}} label="Filtro de publicações"/>{community && tab!=="Seguindo" && <PublicFeed mine={tab==="Meu perfil"}/>}{rows.length ? rows.slice(0,limit).map(post => <PostCard post={post} key={post.id}/>) : community && tab!=="Seguindo" ? null : <Empty icon={MessageCircle} title={emptyTitle} detail={emptyDetail}/>}{rows.length > limit && <button className="button secondary" onClick={() => setLimit(l => l+10)}>Ver mais</button>}</div>
+    <div className="detail-grid social-grid"><div className="stack"><PillTabs items={['Geral','Seguindo','Meu perfil']} value={tab} set={v => {setTab(v); setLimit(10)}} label="Filtro de publicações"/>{community && tab!=="Seguindo" && <SharedActivities mine={tab==="Meu perfil"} empty={!rows.length}/>}{rows.length ? rows.slice(0,limit).map(post => <PostCard post={post} key={post.id}/>) : community && tab!=="Seguindo" ? null : <Empty icon={MessageCircle} title={emptyTitle} detail={emptyDetail}/>}{rows.length > limit && <button className="button secondary" onClick={() => setLimit(l => l+10)}>Ver mais</button>}</div>
     <div className="stack"><section className="panel roomy"><div className="caption-icon"><span className="icon-tile amber"><Trophy size={21}/></span><div><h2>Desafios globais</h2><p>Treine com uma meta em comum</p></div></div><Link className="button secondary" to="/challenges">Ver desafios</Link></section><section className="panel roomy"><div className="caption-icon"><span className="icon-tile violet"><UsersRound size={21}/></span><div><h2>Clubes SportLife</h2><p>Encontre um grupo para treinar</p></div></div><Link className="button secondary" to="/clubs">Explorar clubes</Link></section></div></div>{compose && <Composer close={() => setCompose(false)}/>}
   </>
 }
@@ -97,16 +93,6 @@ export function ClubsPage() {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState('Descobrir')
   const [create, setCreate] = useState(false)
-  const [cities,setCities]=useState<Record<string,[string,string]>>({})
-  const [uf,setUf]=useState('')
-  const [cityError,setCityError]=useState(false)
-  useEffect(()=>{
-    if(!create)return
-    let current=true
-    setCityError(false)
-    fetch(new URL('municipios.json',document.baseURI)).then(r=>{if(!r.ok)throw Error();return r.json()}).then(d=>{if(current)setCities(d)}).catch(()=>{if(current)setCityError(true)})
-    return ()=>{current=false}
-  },[create])
   const normalized = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
   const search = normalized(query)
   const results = clubs.filter(c => (tab === 'Descobrir' || c.joined || c.mine) && normalized(`${c.name} ${c.sport} ${c.city}`).includes(search))
@@ -114,12 +100,7 @@ export function ClubsPage() {
     const values = dataOf(e)
     const name = String(values.get('name')).trim()
     if (!name) return
-    const cityId=String(values.get('city'))
-    if(!cities[cityId] || cities[cityId][1]!==uf)return
-    const file=values.get('banner') as File
-    let image:string|undefined
-    if(file?.size)try{image=await compressedPhoto(file);if(image.length>250000)throw Error('Escolha uma imagem menor.')}catch(e){message(e instanceof Error?e.message:'Foto inválida');return}
-    const newClub: Club = {id: uid(), name, sport: String(values.get('sport')) as Sport, city:cities[cityId][0]+' / '+uf,cityId,uf,image, description: String(values.get('description')).trim(), closed: values.get('privacy') === 'Fechado', mine: true, joined: true, members: 0}
+    const newClub: Club = {id: uid(), name, sport: String(values.get('sport')) as Sport, city: String(values.get('city')).trim(), description: String(values.get('description')).trim(), closed: values.get('privacy') === 'Fechado', mine: true, joined: true, members: 0}
     if(community){
       if(busy)return
       setBusy(true)
@@ -135,7 +116,7 @@ export function ClubsPage() {
     {error && <p role="alert">{error}</p>}
     <ClubsRanking clubs={community?shared:clubs}/>
     {!results.length ? <Empty icon={UsersRound} title="Nenhum clube encontrado"/> : <div className="card-grid">{results.map(club => <article className="panel club-card" key={club.id}>{club.image ? <img loading="lazy" decoding="async" src={club.image} alt="Atividade de corrida ao ar livre"/> : <div className={`club-banner ${club.sport === 'Ciclismo' ? 'violet' : 'blue'}`}><SportIcon sport={club.sport} size={38}/></div>}<div className="roomy"><div className="panel-heading"><span className="badge">{club.sport}</span><SaveButton item={{type:'Clube',id:club.id}}/></div><h2><Link to={`/clubs/${club.id}`}>{club.name}</Link></h2><p className="muted">{club.city || 'Local a combinar'}</p><p>{club.description}</p><div className="line-row"><span><UsersRound size={16}/> {memberCount(club.members + (club.joined ? 1 : 0))}</span><span>{club.closed ? 'Fechado' : 'Público'}</span></div><Link className="button secondary" to={`/clubs/${club.id}`}>Ver clube</Link></div></article>)}</div>}
-    {create && <Modal title="Criar clube" close={() => setCreate(false)}><form className="stack" onSubmit={submit}><label>Nome<input name="name" maxLength={70} required/></label><div className="form-grid"><label>Modalidade<Select name="sport"><option>Todos os esportes</option>{sports.map(s => <option key={s}>{s}</option>)}</Select></label><label>Visibilidade<Select name="privacy"><option>Público</option><option>Fechado</option></Select></label></div><div className="form-grid"><label>Estado<Select required value={uf} onChange={e=>setUf(e.target.value)}><option value="">Escolher UF</option>{[...new Set(Object.values(cities).map(c=>c[1]))].sort().map(s=><option key={s}>{s}</option>)}</Select></label><label>Município<Select key={uf} required name="city" defaultValue=""><option value="">Escolher cidade</option>{Object.entries(cities).filter(([,c])=>c[1]===uf).sort((a,b)=>a[1][0].localeCompare(b[1][0],'pt-BR')).map(([id,c])=><option key={id} value={id}>{c[0]}</option>)}</Select></label></div>{cityError&&<p role="alert">Lista de municípios indisponível. Reabra o formulário.</p>}<label>Foto de capa<input name="banner" type="file" accept={photoAccept}/></label><label>Descrição<textarea name="description" maxLength={280} required/></label><div className="actions"><button className="button secondary" type="button" onClick={() => setCreate(false)}>Cancelar</button><button disabled={busy} className="button primary">Criar clube</button></div></form></Modal>}
+    {create && <Modal title="Criar clube" close={() => setCreate(false)}><form className="stack" onSubmit={submit}><label>Nome<input name="name" maxLength={70} required/></label><div className="form-grid"><label>Modalidade<Select name="sport">{sports.map(s => <option key={s}>{s}</option>)}</Select></label><label>Visibilidade<Select name="privacy"><option>Público</option><option>Fechado</option></Select></label></div><label>Cidade<input name="city" maxLength={70}/></label><label>Descrição<textarea name="description" maxLength={280} required/></label><div className="actions"><button className="button secondary" type="button" onClick={() => setCreate(false)}>Cancelar</button><button disabled={busy} className="button primary">Criar clube</button></div></form></Modal>}
   </>
 }
 
@@ -162,10 +143,10 @@ export function ClubDetail() {
     message('Evento criado.')
   }
   return <><Heading title={club.name} subtitle={`${club.sport} · ${club.city || 'Local a combinar'}`} action={<Link className="button secondary" to="/clubs">Clubes</Link>}/><div className="detail-grid"><div className="stack">
-    <section className="panel roomy"><div className="panel-heading"><SportIcon sport={club.sport}/><SaveButton item={{type:'Clube',id:club.id}}/></div>{club.image&&<img alt="Capa do clube" src={club.image} style={{maxWidth:'100%'}}/>}<h2>Sobre o clube</h2><button className="button secondary" onClick={async()=>{try{await navigator.clipboard.writeText(location.href);message('Convite copiado.')}catch{message('Compartilhe o endereço desta página.')}}}>Copiar convite</button><p>{club.description}</p><div className="actions"><span className="badge">{club.closed ? 'Fechado' : 'Público'}</span><span className="badge">{memberCount(club.members + (member ? 1 : 0))}</span>{remote?<JoinClub club={club}/>:club.mine ? <span className="badge rose">Criador</span> : !club.closed || member ? <button className="button primary" onClick={() => change(s => ({...s, clubs: s.clubs.map(c => c.id === id ? {...c, joined: !member} : c), events: member ? s.events.map(e => e.club === id ? {...e,rsvp:undefined} : e) : s.events}))}>{member ? 'Sair do clube' : 'Participar do clube'}</button> : <span className="info"><LockKeyhole size={16}/> Entrada por convite</span>}</div></section>
+    <section className="panel roomy"><div className="panel-heading"><SportIcon sport={club.sport}/><SaveButton item={{type:'Clube',id:club.id}}/></div><h2>Sobre o clube</h2><p>{club.description}</p><div className="actions"><span className="badge">{club.closed ? 'Fechado' : 'Público'}</span><span className="badge">{memberCount(club.members + (member ? 1 : 0))}</span>{remote?<JoinClub club={club}/>:club.mine ? <span className="badge rose">Criador</span> : !club.closed || member ? <button className="button primary" onClick={() => change(s => ({...s, clubs: s.clubs.map(c => c.id === id ? {...c, joined: !member} : c), events: member ? s.events.map(e => e.club === id ? {...e,rsvp:undefined} : e) : s.events}))}>{member ? 'Sair do clube' : 'Participar do clube'}</button> : <span className="info"><LockKeyhole size={16}/> Entrada por convite</span>}</div></section>
     {member && <SharedActivities key={club.id} club={club.id}/>}
     {member && <section className="panel roomy"><div className="panel-heading"><h2>{remote?"Outras publicações desta conta":"Feed do clube"}</h2><button className="button secondary" onClick={() => setCompose(true)}><Plus size={17}/>Publicar</button></div>{posts.length ? posts.map(post => <PostCard post={post} key={post.id}/>) : <Link className="text-button" to="/history">Publicar treino do histórico</Link>}</section>}
-    </div>{remote&&member&&<ClubManage key={club.id} id={club.id}/>}<section className="panel roomy"><div className="panel-heading"><div className="caption-icon"><span className="icon-tile violet"><CalendarDays size={20}/></span><h2>{remote?"Eventos salvos nesta conta":"Eventos"}</h2></div>{club.mine && !remote && <button className="button secondary" onClick={() => setEventModal(true)}><Plus size={17}/>Novo</button>}</div>{!member ? <p className="muted">Eventos disponíveis para membros.</p> : !events.length ? <p className="muted">Nenhum evento agendado.</p> : events.map(event => <div className="event-row" key={event.id}><strong>{event.title}</strong><p>{shortDate(event.day)} · {event.time}</p><p><MapPin size={15}/>{event.place}</p><Select aria-label={`Confirmação para ${event.title}`} value={event.rsvp ?? ''} onChange={e => {const rsvp = e.target.value as ClubEvent['rsvp']; change(s => ({...s, events: s.events.map(x => x.id === event.id ? {...x,rsvp} : x)})); message('Confirmação registrada.')}}><option value="" disabled>Confirmar presença</option><option>Vou</option><option>Talvez</option><option>Não vou</option></Select></div>)}</section></div>
+    </div><section className="panel roomy"><div className="panel-heading"><div className="caption-icon"><span className="icon-tile violet"><CalendarDays size={20}/></span><h2>Eventos</h2></div>{club.mine && <button className="button secondary" onClick={() => setEventModal(true)}><Plus size={17}/>Novo</button>}</div>{!member ? <p className="muted">Eventos disponíveis para membros.</p> : !events.length ? <p className="muted">Nenhum evento agendado.</p> : events.map(event => <div className="event-row" key={event.id}><strong>{event.title}</strong><p>{shortDate(event.day)} · {event.time}</p><p><MapPin size={15}/>{event.place}</p><Select aria-label={`Confirmação para ${event.title}`} value={event.rsvp ?? ''} onChange={e => {const rsvp = e.target.value as ClubEvent['rsvp']; change(s => ({...s, events: s.events.map(x => x.id === event.id ? {...x,rsvp} : x)})); message('Confirmação registrada.')}}><option value="" disabled>Confirmar presença</option><option>Vou</option><option>Talvez</option><option>Não vou</option></Select></div>)}</section></div>
     {compose && <Composer club={club.id} close={() => setCompose(false)}/>}
     {eventModal && <Modal title="Criar evento" close={() => setEventModal(false)}><form className="stack" onSubmit={createEvent}><label>Título<input name="title" required maxLength={75}/></label><div className="form-grid"><label>Dia<input type="date" name="day" required min={today}/></label><label>Horário<input type="time" name="time" required/></label></div><label>Local<input name="place" required maxLength={100}/></label><div className="actions"><button className="button secondary" type="button" onClick={() => setEventModal(false)}>Cancelar</button><button className="button primary">Criar evento</button></div></form></Modal>}
   </>

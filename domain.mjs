@@ -191,7 +191,8 @@ export function totalNutrients(items) {
 }
 
 export function streakFor(workouts, zone, today = localDay(new Date(), zone)) {
-  const days = new Set(workouts.map(workout => localDay(workout.savedAt||workout.date, zone)));
+  const days = new Set(workouts.filter(workout => workout.quality === 'verified')
+    .map(workout => localDay(workout.date, zone)));
   let cursor = days.has(today) ? today : offsetDay(today, -1);
   let count = 0;
   while (days.has(cursor)) {
@@ -199,12 +200,4 @@ export function streakFor(workouts, zone, today = localDay(new Date(), zone)) {
     cursor = offsetDay(cursor, -1);
   }
   return count;
-}
-
-export function weeklyCount(workouts, zone, today) {
-  const first = offsetDay(today, -((new Date(today+'T12:00:00Z').getUTCDay()+6)%7))
-  return new Set(workouts.filter(w=>{
-    const day=localDay(new Date(w.savedAt || w.date),zone)
-    return day>=first && day<=today
-  }).map(w=>w.id)).size
 }

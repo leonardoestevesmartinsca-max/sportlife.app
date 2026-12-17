@@ -1,5 +1,5 @@
-import {writeBatch,deleteDoc,collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
-import type {Club,Workout,Post} from './model'
+import {collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
+import type {Club,Workout} from './model'
 import type {Published} from './rankings'
 
 export type SharedClub = Club & {owner:string; count:number}
@@ -32,21 +32,12 @@ export function community(db:Firestore,uid:string) {
       return ()=>{off();listeners.forEach(stop=>stop())}
     },
     async create(c:Club) {
-      const {name,sport,city,description,closed,cityId,uf,image}=c
+      const {name,sport,city,description,closed}=c
       await runTransaction(db,async tx=>{
-        tx.set(clubRef(c.id),{name,sport,city,description,...(cityId?{cityId,uf,image:image??''}:{}),closed:!!closed,count:1,owner:uid,lastMember:uid})
+        tx.set(clubRef(c.id),{name,sport,city,description,closed:!!closed,count:1,owner:uid,lastMember:uid})
         tx.set(member(c.id),{since:serverTimestamp()})
       })
     },
-    block(other:string){return setDoc(doc(db,'sportlife_directory',uid,'blocks',other),{since:serverTimestamp()})},
-    post(post:Post){
-      const batch=writeBatch(db)
-      batch.set(doc(db,'sportlife_messages',uid+'_'+post.id),{athlete:uid,caption:post.text,image:post.image||'',published:serverTimestamp()})
-      const chunks=JSON.stringify(post).match(/[\s\S]{1,140000}/gu)||[]
-      chunks.forEach((content,i)=>batch.set(doc(db,'sportlife_private_v1',uid,'entries','posts_'+post.id+'_'+String(i).padStart(5,'0')),{content}))
-      return batch.commit()
-    },
-    refuse(id:string,user:string){return deleteDoc(application(id,user))},
     request(id:string){return setDoc(application(id),{requested:serverTimestamp()})},
     membership(id:string,join:boolean,user=uid) {
       return runTransaction(db,async tx=>{

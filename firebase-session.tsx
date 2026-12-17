@@ -5,7 +5,7 @@ import {useEffect, useState, type ReactNode, type FormEvent} from 'react'
 import {initializeApp} from '@firebase/app'
 import {getAuth, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword,
   sendEmailVerification, sendPasswordResetEmail, type User} from '@firebase/auth'
-import {collection, doc, initializeFirestore, onSnapshot, setDoc, writeBatch, persistentLocalCache, persistentMultipleTabManager} from '@firebase/firestore'
+import {collection, doc, initializeFirestore, onSnapshot, writeBatch, persistentLocalCache, persistentMultipleTabManager} from '@firebase/firestore'
 import {Link, Navigate, useLocation} from 'react-router-dom'
 import {Brand} from './brand'
 import {ProfileFields, profileValues} from './auth'
@@ -121,8 +121,6 @@ function PrivateData({user,children}:{user:User;children:ReactNode}) {
   const [state,setState]=useState<State>()
   const [problem,setProblem]=useState(false)
   const [pending,setPending]=useState(false)
-  const syncKey='sportlife-sync:'+user.uid
-  const [synced,setSynced]=useState(()=>{try{return localStorage.getItem(syncKey)||''}catch{return ''}})
   const [offline,setOffline]=useState(false)
   const ref=collection(db,'sportlife_private_v1',user.uid,'entries')
   useEffect(()=>{
@@ -132,33 +130,16 @@ function PrivateData({user,children}:{user:User;children:ReactNode}) {
         if(change.type==='removed') values.delete(change.doc.id)
         else values.set(change.doc.id,change.doc.data().content)
       }
-      if(!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites){
-        const time=new Date().toISOString();setSynced(time)
-        try{localStorage.setItem(syncKey,time)}catch{}
-      }
       setOffline(snapshot.metadata.fromCache)
       setPending(snapshot.metadata.hasPendingWrites)
       if(snapshot.metadata.fromCache && !values.has('settings_value_00000')) return
       try {setState(decode(values))} catch {setProblem(true)}
     },()=>setProblem(true))
   },[user.uid])
-  const directory=doc(db,'sportlife_directory',user.uid)
-  function directoryData(s:State) {
-    const name=s.settings.name.slice(0,80)
-    const keys=[name.normalize('NFD').replace(/\p{M}/gu,'').trim().toLowerCase(),user.uid.toLowerCase()]
-    const terms=[...new Set(keys.flatMap(k=>Array.from({length:Math.max(0,k.length-1)},(_,i)=>k.slice(0,i+2))))]
-    return {name,...s.settings.region,private:s.settings.private!==false,terms,blockedNames:s.blocked}
-  }
-  const ready=Boolean(state?.settings.registered)
-  useEffect(()=>{if(ready&&state)void setDoc(directory,directoryData(state)).catch(()=>setProblem(true))},[user.uid,ready])
   function save(before:State,after:State,workoutId?:string){
     const prior=entries(before)
     const next=entries(after)
     const batch=writeBatch(db)
-    if(after.settings.name!==before.settings.name||after.settings.private!==before.settings.private||after.blocked!==before.blocked||after.settings.region!==before.settings.region)
-      batch.set(directory,directoryData(after))
-    for(const p of before.posts)if(p.mine&&!p.club&&!after.posts.some(x=>x.id===p.id))
-      batch.delete(doc(db,'sportlife_messages',user.uid+'_'+p.id))
     // A recovered pending workout can already be present in the local Firestore cache.
     // Retry its chunks and wait for the server, even if the local diff is empty.
     for(const [key,content] of next) if(prior.get(key)!==content || (workoutId && key.startsWith('workouts_'+workoutId+'_')))
@@ -181,7 +162,7 @@ function PrivateData({user,children}:{user:User;children:ReactNode}) {
   if(pathname==='/account') return <Card><h1>Minha conta</h1><p>{user.email}</p><Link className="button primary" to="/settings">Editar perfil</Link><Link className="button secondary" to="/">Início</Link>{exit}</Card>
   if(pathname.startsWith('/account/') || ['/login','/register','/reset-password','/verify-email','/onboarding','/delete-account','/api/staff-panel/view'].includes(pathname)) return <Navigate to="/" replace/>
   return <SportProvider cloud={{uid:user.uid,state,save,community:social}}>
-    {(offline||pending) && <div className="offline" role="status">{offline?'Sem conexão com o Firebase. Alterações aguardam sincronização.':'Sincronizando…'}{offline&&synced&&' Última sincronização em '+new Date(synced).toLocaleString('pt-BR')+'.'}</div>}
+    {(offline||pending) && <div className="offline" role="status">{offline?'Sem conexão com o Firebase. Alterações aguardam sincronização.':'Sincronizando…'}</div>}
     {children}
   </SportProvider>
 }

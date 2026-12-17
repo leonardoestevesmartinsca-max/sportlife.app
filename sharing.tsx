@@ -36,7 +36,9 @@ export function ClubsRanking({clubs}:{clubs:Club[]}){
 export function JoinClub({club}:{club:Club}){
   const {community,message,cloudUid}=useSport()
   const [busy,setBusy]=useState(false)
+  const [requests,setRequests]=useState<string[]>([])
   const [error,setError]=useState('')
+  useEffect(()=>club.mine&&club.closed?community?.watchRequests(club.id,setRequests,()=>setError(problem)):undefined,[community,club.id,club.closed,club.mine])
   async function handle(user?:string){
     if(!community||busy)return
     setBusy(true)
@@ -49,8 +51,8 @@ export function JoinClub({club}:{club:Club}){
     }catch{setError(problem)}finally{setBusy(false)}
   }
   return <>{club.mine?<><span className="badge">Criador</span>
-</>
-    :<button disabled={busy} className="button primary" onClick={()=>handle()}>{club.joined?'Sair do clube':'Entrar'}</button>}
+    {requests.map(user=><button key={user} className="button secondary" disabled={busy} onClick={()=>handle(user)}>Aceitar {alias(user)}</button>)}</>
+    :<button disabled={busy} className="button primary" onClick={()=>handle()}>{club.joined?'Sair do clube':club.closed?'Solicitar entrada':'Participar do clube'}</button>}
     {club.closed&&!club.joined&&cloudUid&&<small>Seu identificador é {alias(cloudUid)}.</small>}
     {error&&<p role="alert">{error}</p>}</>
 }
