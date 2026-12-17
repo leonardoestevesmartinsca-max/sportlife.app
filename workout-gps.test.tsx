@@ -88,7 +88,7 @@ describe('gravação por GPS', () => {
     expect(container.textContent).not.toMatch(/Áudio|Vibração/)
     tap('Caminhada')
     tap('Confirmar')
-    tap('Gravar atividade')
+    tap('Começar a gravar')
     const watch=geolocation.watchPosition.mock.calls[0][0]
     act(()=>{
       for(let i=0;i<=10;i++){
@@ -138,7 +138,7 @@ describe('gravação por GPS', () => {
       geolocation.getCurrentPosition.mock.calls[0][0](fix(time, -46.63))
     })
     expect(container.querySelector('[data-testid="route"]')?.getAttribute('data-points')).toBe('1')
-    tap('Gravar atividade')
+    tap('Começar a gravar')
     expect(geolocation.watchPosition).toHaveBeenCalledTimes(1)
     expect([...container.querySelectorAll('.gps-metrics dt')].map(node => node.textContent)).toEqual(['Pace', 'Distância', 'Tempo ativo', 'Calorias'])
     act(() => geolocation.watchPosition.mock.calls[0][0](fix(time, -46.63)))
@@ -161,7 +161,7 @@ describe('gravação por GPS', () => {
     const requestsBeforeReopen = geolocation.getCurrentPosition.mock.calls.length
     await openRecorder()
     expect(geolocation.getCurrentPosition).toHaveBeenCalledTimes(requestsBeforeReopen + 1)
-    tap('Gravar atividade')
+    tap('Começar a gravar')
     expect(geolocation.getCurrentPosition).toHaveBeenCalledTimes(requestsBeforeReopen + 1)
     expect(geolocation.watchPosition).toHaveBeenCalledTimes(3)
   })
@@ -177,7 +177,7 @@ describe('gravação por GPS', () => {
     tap('Selecionar Exercício')
     expect(container.querySelector('.workout-mode')).toBeNull()
     tap('Confirmar')
-    tap('Gravar atividade')
+    tap('Começar a gravar')
     expect(container.querySelector('.recording')).not.toBeNull()
     expect(geolocation.getCurrentPosition).toHaveBeenCalledTimes(1)
     expect(geolocation.watchPosition).not.toHaveBeenCalled()
@@ -198,7 +198,7 @@ describe('gravação por GPS', () => {
     tap('Musculação')
     expect(container.querySelector('.sport-choice[aria-pressed=true]')?.textContent).toBe('Musculação')
     tap('Confirmar')
-    tap('Gravar atividade')
+    tap('Começar a gravar')
     expect(container.textContent).toContain('Tempo ativo')
     expect(container.querySelector('.live-metrics')).toBeNull()
     expect(geolocation.getCurrentPosition).not.toHaveBeenCalled()
