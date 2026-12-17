@@ -1,0 +1,50 @@
+{
+  "name": "sportlife",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/build-static.mjs && node scripts/build-portable.mjs dist/SportLife.html",
+    "test": "vitest run",
+    "push:worker": "node --env-file-if-exists=.env backend/push-worker.mjs",
+    "api": "node --env-file-if-exists=.env backend/server.mjs",
+    "admin:build": "tsc --noEmit && vite build --config vite.admin.config.js",
+    "admin:serve": "node --env-file-if-exists=.env backend/admin/server.mjs",
+    "admin:provision": "node --env-file-if-exists=.env backend/admin/provision.mjs",
+    "admin:link-athlete": "node --env-file-if-exists=.env backend/admin/link-athlete.mjs",
+    "test:integration": "node --test tests/firestore.integration.mjs",
+    "security:check": "node scripts/security/source-check.mjs && node scripts/security/static-analysis.mjs && npm audit --audit-level=high",
+    "security:sbom": "npm sbom --sbom-format=cyclonedx",
+    "build:pages": "tsc --noEmit && node scripts/build-github-pages.mjs"
+  },
+  "dependencies": {
+    "@firebase/app": "0.16.8",
+    "@firebase/auth": "1.13.12",
+    "@firebase/firestore": "4.21.0",
+    "@google-cloud/firestore": "9.4.1",
+    "express": "^4.21.2",
+    "express-rate-limit": "8.7.5",
+    "jose": "6.2.18",
+    "lucide-react": "^0.468.0",
+    "maplibre-gl": "6.19.0",
+    "otpauth": "9.4.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "7.18.7",
+    "web-push": "3.6.7",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "5.2.0",
+    "happy-dom": "21.0.4",
+    "typescript": "^5.7.3",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  },
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  }
+}

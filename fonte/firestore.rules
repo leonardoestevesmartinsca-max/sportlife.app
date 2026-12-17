@@ -1,0 +1,207 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function activeOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && get(/databases/$(database)/documents/athletes/$(uid)).data.active == true;
+    }
+
+    function boundedList() {
+      return request.query.limit > 0 && request.query.limit <= 30;
+    }
+
+    match /athletes/{uid} {
+      match /profile/current {
+        allow get: if activeOwner(uid);
+      }
+
+      match /workouts/{workoutId} {
+        allow get: if activeOwner(uid);
+        allow list: if activeOwner(uid) && boundedList();
+
+        match /points/{pointId} {
+          function canReadPoints() {
+            return activeOwner(uid)
+              && exists(/databases/$(database)/documents/athletes/$(uid)/workouts/$(workoutId));
+          }
+
+          allow get: if canReadPoints();
+          allow list: if canReadPoints() && boundedList();
+        }
+      }
+
+      match /scheduleEntries/{entryId} {
+        allow get: if activeOwner(uid);
+        allow list: if activeOwner(uid) && boundedList();
+      }
+
+      match /waterLogs/{logId} {
+        allow get: if activeOwner(uid);
+        allow list: if activeOwner(uid) && boundedList();
+      }
+    }
+
+    // Dados privados da PWA. Nenhum documento concede privilégios ou assinatura.
+    match /sportlife_private_v1/{uid}/entries/{entry} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.email_verified == true;
+      }
+      allow read, delete: if owner();
+      allow create, update: if owner()
+        && entry.matches('[a-zA-Z0-9_%-]{1,500}')
+        && request.resource.data.keys().hasOnly(['content'])
+        && request.resource.data.content is string
+        && request.resource.data.content.size() <= 300000;
+    }
+
+    // Verified accounts see the directory. Requests and membership are separate.
+    // The directory count changes only with one matching membership in the same commit.
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function validSport(value) {
+      return value in ['Corrida','Caminhada','Ciclismo','Natação','Trilha','Musculação',
+        'Yoga','Pilates','Futebol','Tênis','Dança','Treino funcional'];
+    }
+    function clubPath(id) {
+      return /databases/$(database)/documents/sportlife_clubs/$(id);
+    }
+    function memberPath(id,who) {
+      return /databases/$(database)/documents/sportlife_clubs/$(id)/members/$(who);
+    }
+    function inClub(id) {
+      return verified() && exists(memberPath(id,request.auth.uid));
+    }
+    function clubOwner(id) {
+      return verified() && get(clubPath(id)).data.owner == request.auth.uid;
+    }
+    // A private per-workout index lets the owner retract every published copy.
+    match /sportlife_private_v1/{uid}/shared/{wid} {
+      allow get, delete: if verified() && uid == request.auth.uid;
+      allow create, update: if verified() && uid == request.auth.uid &&
+        request.resource.data.keys().hasOnly(['targets']) &&
+        request.resource.data.targets is list && request.resource.data.targets.size() <= 100;
+    }
+    match /sportlife_directory/{uid} {
+      allow create, update: if verified() && uid==request.auth.uid && request.resource.data.keys().hasOnly(['name','private','terms','blockedNames','country','uf','cityId'])
+        && request.resource.data.name is string && request.resource.data.name.size()<=80 && request.resource.data.private is bool
+        && request.resource.data.get('country','') is string && request.resource.data.get('country','').matches('([A-Z]{2})?')
+        && request.resource.data.get('uf','').matches('([A-Z]{2})?') && request.resource.data.get('cityId','').matches('([0-9]{7})?')
+        && (request.resource.data.get('cityId','')=='' || (request.resource.data.country=='BR' && request.resource.data.cityId in get(/databases/$(database)/documents/sportlife_cities/$(request.resource.data.uf)).data))
+        && request.resource.data.terms is list && request.resource.data.terms.size()<=220 && request.resource.data.blockedNames is list;
+      match /blocks/{other} {
+        allow create,update: if verified() && uid==request.auth.uid && other!=uid && request.resource.data.keys().hasOnly(['since']) && request.resource.data.since==request.time;
+        allow delete: if verified() && uid==request.auth.uid;
+      }
+    }
+    match /sportlife_entitlements/{uid} {
+      allow get: if verified() && uid==request.auth.uid;
+    }
+    match /sportlife_catalog/{kind} {
+      function activePremium() {
+        let grant=get(/databases/$(database)/documents/sportlife_entitlements/$(request.auth.uid)).data;
+        return grant.active==true && grant.expiresAt is timestamp && grant.expiresAt>request.time;
+      }
+      allow get: if verified() && activePremium();
+    }
+    match /sportlife_messages/{key} {
+      allow create: if verified() && key.matches(request.auth.uid+'_[a-zA-Z0-9-]{1,80}') && request.resource.data.athlete==request.auth.uid
+        && get(/databases/$(database)/documents/sportlife_directory/$(request.auth.uid)).data.private==false
+        && request.resource.data.keys().hasOnly(['athlete','published','caption','image']) && request.resource.data.published==request.time
+        && request.resource.data.caption is string && request.resource.data.caption.size()<=600 && request.resource.data.image is string
+        && request.resource.data.image.size()<=600000 && (request.resource.data.image=='' || request.resource.data.image.matches('data:image/(webp|png);base64,[A-Za-z0-9+/=]+'));
+      allow delete: if verified() && key.matches(request.auth.uid+'_[a-zA-Z0-9-]{1,80}');
+    }
+    // Shared records contain only explicitly published summaries. No raw points or profile fields.
+    function validSummary(key) {
+      let d = request.resource.data;
+      let wid = d.workoutId;
+      let user = request.auth.uid;
+      let record = 'workouts_' + wid + '_00000';
+      return d.keys().hasOnly(['workoutId','athlete','completed','sport','distance','seconds','caption','trace','published'])
+        && d.athlete == user && wid is string && wid.matches('[a-zA-Z0-9-]{1,80}') && key == user+'_'+wid
+        && d.completed is int && d.completed > 0 && d.completed <= request.time.toMillis()+60000
+        && d.published == request.time && validSport(d.sport)
+        && d.distance is number && d.distance >= 0 && d.distance <= 1000000
+        && d.seconds is int && d.seconds >= 0 && d.seconds <= 86400
+        && d.caption is string && d.caption.size() <= 600
+        && d.trace is string && d.trace.size() <= 12000 && d.trace.matches('[ML0-9 ,]*')
+        && exists(/databases/$(database)/documents/sportlife_private_v1/$(user)/entries/$(record));
+    }
+    match /sportlife_feed/{key} {
+      allow get: if verified() && resource.data.athlete==request.auth.uid;
+      allow create: if verified() && validSummary(key);
+      allow delete: if verified() && resource.data.athlete == request.auth.uid;
+    }
+    match /sportlife_clubs/{id} {
+      function validCity(d) {
+        return d.cityId is string && d.cityId.matches('[0-9]{7}') && d.uf is string && d.uf.matches('[A-Z]{2}')
+          && get(/databases/$(database)/documents/sportlife_cities/$(d.uf)).data[d.cityId] == d.city
+          && d.image is string && d.image.size()<=250000 && (d.image=='' || d.image.matches('data:image/(webp|png);base64,[A-Za-z0-9+/=]+'));
+      }
+      function newClub() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['owner','lastMember','count','name','description','city','sport','closed','cityId','uf','image'])
+          && d.owner == request.auth.uid && d.lastMember == request.auth.uid && d.count == 1
+          && id.matches('[a-zA-Z0-9-]{1,80}') && (validSport(d.sport) || d.sport=="Todos os esportes") && validCity(d) && d.closed is bool
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 70
+          && d.city is string && d.city.size() <= 70
+          && d.description is string && d.description.size() > 0 && d.description.size() <= 280
+          && existsAfter(memberPath(id,request.auth.uid));
+      }
+      function exactCount() {
+        let d = request.resource.data;
+        let who = d.lastMember;
+        let path = memberPath(id,who);
+        return d.diff(resource.data).affectedKeys().hasOnly(['lastMember','count'])
+          && who is string && who.size() <= 128 && (who == request.auth.uid || resource.data.owner == request.auth.uid)
+          && d.count is int && d.count >= 1
+          && ((!exists(path) && existsAfter(path) && d.count == resource.data.count+1)
+            || (exists(path) && !existsAfter(path) && d.count == resource.data.count-1));
+      }
+      allow read: if verified();
+      allow create: if verified() && newClub();
+      allow update: if verified() && exactCount();
+      match /requests/{who} {
+        allow get: if verified() && (request.auth.uid == who || clubOwner(id));
+        allow list: if clubOwner(id);
+        allow create, update: if verified() && request.auth.uid == who && !inClub(id)
+          && get(clubPath(id)).data.closed == true
+          && request.resource.data.keys().hasOnly(['requested']) && request.resource.data.requested == request.time;
+        allow delete: if verified() && request.auth.uid == who;
+      }
+      match /members/{who} {
+        function changesCount(delta) {
+          let after = getAfter(clubPath(id)).data;
+          return after.lastMember == who && after.count == get(clubPath(id)).data.count + delta;
+        }
+        function admission() {
+          let pending = /databases/$(database)/documents/sportlife_clubs/$(id)/requests/$(who);
+          return (!exists(clubPath(id)) && who == request.auth.uid && getAfter(clubPath(id)).data.owner == who)
+            || (exists(clubPath(id)) && changesCount(1) &&
+              ((who == request.auth.uid && get(clubPath(id)).data.closed == false)
+              || false));
+        }
+        allow get: if verified() && (who == request.auth.uid || inClub(id));
+        allow list: if inClub(id);
+        allow create: if verified() && request.resource.data.keys().hasOnly(['since'])
+          && request.resource.data.since == request.time && admission();
+        allow delete: if verified() && who == request.auth.uid && !clubOwner(id) && changesCount(-1);
+      }
+      match /activities/{key} {
+        allow read: if inClub(id);
+        allow create: if inClub(id) && validSummary(key);
+        allow delete: if verified() && resource.data.athlete == request.auth.uid;
+      }
+    }
+
+    // A API intermedeia toda escrita e o acesso a dados de saúde e administração.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
