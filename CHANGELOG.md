@@ -1,5 +1,9 @@
 # SportLife 1.0.0
 
+## Build de teste 002
+
+Gravador com recuperação local e indicação de interrupção, parciais por quilômetro, metas semanais, sequência por dias, busca e feed com privacidade, moderação de clubes, pódios pessoais e regionais e catálogo Premium. Veja [a entrega e os critérios de validação](docs/build-002.md).
+
 ## Build de teste 001 • 16 de dezembro de 2026
 
 Versão mantida em 1.0.0 durante a fase de testes. O identificador 1.0.0+build.001 diferencia esta entrega sem mudar a precedência SemVer.
