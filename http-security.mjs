@@ -2,8 +2,6 @@ import { createHash, randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 
 const maps = [
-  'https://api.mapbox.com',
-  'https://tiles.maps.eox.at',
   'https://tile.openstreetmap.org',
 ].join(' ')
 

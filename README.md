@@ -1,8 +1,10 @@
 # SportLife no GitHub Pages
 
-O site publicado na raiz deste repositório é o SportLife 1.0.0+build.001. O GitHub Pages usa a branch `main`, pasta `/`. Este commit atualiza o site sem publicar as regras do Firestore no Firebase. Para ativar clubes e publicações, revise e publique `firestore.rules` no projeto Firebase indicado em `.firebaserc`. As instruções e evidências estão em `SportLife-Suporte-1.0.0-001.zip`.
+Use Node 24, execute `npm ci` e depois `npm run build:pages`. Publique o conteúdo de `pages-dist/` na raiz do GitHub Pages, com o index.html junto de assets/. Para instalar a PWA, abra o endereço HTTPS do Pages. A versão portátil SportLife.html é uma demonstração independente.
 
-`SportLife-Fontes-1.0.0-001.zip` contém a árvore de fontes usada para compilar esta entrega. Extraia em uma pasta separada, instale as dependências com `npm ci` no Node 24 e execute `npm run build:pages`. Publique o conteúdo de `pages-dist/` na raiz. Os arquivos de fonte soltos na raiz são de entregas anteriores e não correspondem a este build. O histórico Git anterior permite recuperar os arquivos do site.
+A versão Pages usa Firebase Authentication por e-mail, confirmação de endereço e recuperação de senha. Cada atleta tem documentos privados em `sportlife_private_v1/{uid}/entries`. A sincronização começa após a verificação de e-mail. Os dados de exemplo do navegador ficam separados. No mesmo registro, a última gravação prevalece. Em dispositivo compartilhado, saia da conta e limpe os dados do site para remover o cache local.
+
+Na versão Pages, os treinos são privados até que o titular publique um resumo na comunidade ou em um clube. Consulte [o relatório da atualização](docs/validacao-1.0.0.md) e revise firestore.rules antes da publicação. Contas do servidor Express têm autenticação e armazenamento próprios. A administração, assinatura Premium, notificações agendadas e serviços compartilhados precisam do servidor. Não use suas credenciais administrativas no aplicativo web. O JSON de inicialização contém apenas configuração pública do SDK.
 
 ## Edição com servidor Express
 
@@ -31,14 +33,9 @@ npx firebase-tools@15.38.1 emulators:start --only firestore --project demo-sport
 
 Em outro terminal, execute `npm run build` e `npm run api`. Abra `http://localhost:8788/login`. O [guia do Firestore](docs/firestore.md) cobre contas, credenciais e a transição de dados entre bancos.
 
-## Imagens de satélite
+## Mapas
 
-A gravação e o histórico usam **MapLibre GL JS** com o estilo **Mapbox Satellite v9** pela **Static Tiles API**. Defina `VITE_MAPBOX_PUBLIC_TOKEN` em `.env.local` ou nas variáveis de compilação. Use somente um token público `pk.` da conta responsável pelo app. Em produção, configure um token dedicado e restrinja as URLs ao domínio do SportLife. [API](https://docs.mapbox.com/api/maps/static-tiles/) · [Tokens](https://docs.mapbox.com/accounts/guides/tokens/)
-
-Para avaliação sem cartão, o Mapbox oferece acesso de demonstração com limites. A Static Tiles API tem limite de 20 mil solicitações no acesso de demonstração. A conta padrão exige método de pagamento e cobra pelo consumo acima da faixa gratuita. [Acesso de demonstração](https://docs.mapbox.com/accounts/guides/demo-access/) · [Faixas e preços](https://www.mapbox.com/pricing)
-
-Até configurar o token ou se a API ficar indisponível, o app usa **EOxCloudless Sentinel‑2**. O mapa de ruas segue disponível. O percurso fica salvo conforme o modo de uso do SportLife.
-
+MapLibre GL JS com ruas do OpenStreetMap. Consulte [termos e restrições](docs/mapas-1.0.0.md). O GPS e o registro funcionam quando a camada de ruas estiver indisponível.
 
 ## Verificar
 
