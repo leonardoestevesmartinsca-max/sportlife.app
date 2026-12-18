@@ -191,6 +191,20 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "sportlife_feed",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "athlete",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "published",
+          "order": "DESCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [

@@ -1,11 +1,13 @@
-import {useEffect,useRef,useState,type FormEvent} from 'react'
-import {Heart,LockKeyhole,MessageCircle} from 'lucide-react'
+import {useEffect,useRef,useState,type ReactNode,type FormEvent} from 'react'
+import {Activity,Heart,LockKeyhole,MessageCircle} from 'lucide-react'
 import {useSport} from './store'
+import {km,shortTime,type Post} from './model'
+import {sportTracksDistance} from './domain.mjs'
 import {Modal} from './ui'
-import type {community} from './cloud-social'
+import {feedCollections,type community,type FeedEntry} from './cloud-social'
 
 type Service=ReturnType<typeof community>
-type Row={id:string,text:string,image:string,time:number}
+type Row=FeedEntry
 type Author={id:string,name:string,private?:boolean}
 const pageSize=12
 const relativeTime=new Intl.RelativeTimeFormat('pt-BR',{numeric:'auto'})
@@ -18,14 +20,14 @@ function publishedAgo(time:number){
   return relativeTime.format(-Math.floor(minutes/1440),'day')
 }
 
-function Comments({service,id,authors,close,refresh}:{service:Service,id:string,authors:Author[],close:()=>void,refresh:()=>void}){
+function Comments({service,row,authors,close,refresh}:{service:Service,row:Row,authors:Author[],close:()=>void,refresh:()=>void}){
   const [page,setPage]=useState<Awaited<ReturnType<Service['comments']>>>()
   const [draft,setDraft]=useState('')
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const locked=useRef(false)
   async function load(more=false){
-    const result=await service.comments(id,more?page?.next:undefined)
+    const result=await service.comments(row,more?page?.next:undefined)
     setPage(more?{...result,rows:[...(page?.rows||[]),...result.rows]}:result)
   }
   async function run(action:()=>Promise<void>,failure:string){
@@ -33,16 +35,20 @@ function Comments({service,id,authors,close,refresh}:{service:Service,id:string,
     locked.current=true
     setBusy(true)
     setError('')
-    try{await action()}catch{setError(failure)}
+    try{await action()}catch(issue){
+      setError(issue instanceof Error && 'code' in issue && issue.code==='permission-denied'
+        ? 'O Firestore recusou o acesso. Confira as permissões desta publicação e tente novamente.'
+        : failure)
+    }
     finally{locked.current=false;setBusy(false)}
   }
-  useEffect(()=>{void run(()=>load(),'Não foi possível carregar os comentários.')},[id,service])
+  useEffect(()=>{void run(()=>load(),'Não foi possível carregar os comentários.')},[row.id,row.source,service])
   function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault()
     const text=draft.trim()
     if(!text)return
     void run(async()=>{
-      await service.comment(id,text)
+      await service.comment(row,text)
       setDraft('')
       refresh()
       try{await load()}catch{setError('Comentário enviado. Atualize a lista para vê-lo.')}
@@ -72,20 +78,20 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
   const [error,setError]=useState('')
   const pending=useRef(false)
   async function refresh(){
-    try{setCounts(await service.interactionCounts(row.id))}
+    try{setCounts(await service.interactionCounts(row))}
     catch{setError('Não foi possível atualizar os totais.')}
   }
   useEffect(()=>{
     void refresh()
-    return service.watchLiked(row.id,setLiked,()=>setError('Curtidas indisponíveis.'))
-  },[row.id,service])
+    return service.watchLiked(row,setLiked,()=>setError('Curtidas indisponíveis.'))
+  },[row.id,row.source,service])
   async function toggle(){
     if(pending.current||liked===undefined)return
     pending.current=true
     setBusy(true)
     setError('')
     try{
-      await service.like(row.id,!liked)
+      await service.like(row,!liked)
       setLiked(!liked)
       await refresh()
     }catch{setError('Não foi possível salvar a curtida. Tente novamente.')}
@@ -100,18 +106,22 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
       {remove&&<button className="text-button" onClick={remove}>Excluir</button>}
     </div>
     {row.text&&<p className="feed-text">{row.text}</p>}
+    {row.activity&&<div className="shared-workout"><Activity aria-hidden="true"/><span>
+      <strong>{row.activity.sport}</strong>
+      <small>{sportTracksDistance(row.activity.sport)&&km(row.activity.distance)+' km · '}{shortTime(row.activity.seconds)}</small>
+    </span>{row.activity.trace&&<svg viewBox="0 0 320 320" width="88" height="88" role="img" aria-label="Traçado do treino"><path d={row.activity.trace} stroke="currentColor" strokeWidth="5" fill="none"/></svg>}</div>}
     {row.image&&<button className="feed-photo" onClick={()=>setPhoto(true)} aria-label="Ver foto da publicação"><img alt="Foto da publicação" loading="lazy" src={row.image}/></button>}
     <div className="feed-actions">
       <button className="text-button" aria-label={liked?'Remover curtida':'Curtir'} aria-pressed={Boolean(liked)} disabled={busy||liked===undefined} onClick={()=>void toggle()}><Heart size={20} fill={liked?'currentColor':'none'} aria-hidden="true"/> {counts?.likes??'…'} curtidas</button>
       <button className="text-button" aria-label={'Abrir comentários'+(counts?', '+counts.comments:'')} onClick={()=>setShow(true)}><MessageCircle size={20} aria-hidden="true"/> {counts?.comments??'…'} comentários</button>
     </div>
     {error&&<p role="alert">{error} <button className="text-button" onClick={()=>{setError('');void refresh()}}>Atualizar totais</button></p>}
-    {show&&<Comments service={service} id={row.id} authors={authors} close={()=>setShow(false)} refresh={()=>void refresh()}/>}
+    {show&&<Comments service={service} row={row} authors={authors} close={()=>setShow(false)} refresh={()=>void refresh()}/>}
     {photo&&<Modal title="Foto da publicação" close={()=>setPhoto(false)}><img className="feed-full-photo" alt="Foto da publicação" src={row.image}/></Modal>}
   </article>
 }
 
-export function GeneralFeed(){
+export function GeneralFeed({localPosts,renderLocalPost}:{localPosts:Post[],renderLocalPost:(post:Post)=>ReactNode}){
   const {community:service,cloudUid:uid,message,change}=useSport()
   const [authors,setAuthors]=useState<Author[]>()
   const [relations,setRelations]=useState<Record<string,string>>({})
@@ -138,17 +148,28 @@ export function GeneralFeed(){
   useEffect(()=>{
     if(!service||!authors)return
     const allowed=authors.filter(a=>a.id===uid||!a.private||relations[a.id]==='accepted')
-    setGroups(old=>Object.fromEntries(allowed.filter(a=>old[a.id]).map(a=>[a.id,old[a.id]])))
-    const stops=allowed.map(a=>{
-      const put=(rows:Row[])=>setGroups(old=>({...old,[a.id]:rows}))
-      return service.watchMessages(a.id,size,put,issue=>{put([]);if(issue.code!=='permission-denied')setError('Não foi possível consultar as publicações agora.')})
-    })
+    const stops=allowed.flatMap(author=>feedCollections.map(source=>{
+      const key=source+'/'+author.id
+      const put=(rows:Row[])=>setGroups(old=>({...old,[key]:rows}))
+      return service.watchMessages(source,author.id,size,put,issue=>{
+        put([])
+        if(issue.code!=='permission-denied')setError('Não foi possível consultar as publicações agora.')
+      })
+    }))
     return ()=>stops.forEach(stop=>stop())
   },[authors,service,relations,uid,size,retry])
   const visible=authors?.filter(a=>a.id===uid||!a.private||relations[a.id]==='accepted')||[]
-  const rows=visible.flatMap(a=>(groups[a.id]||[]).map(row=>({row,author:a}))).sort((a,b)=>b.row.time-a.row.time||b.row.id.localeCompare(a.row.id))
-  const loading=!authors||visible.some(a=>!(a.id in groups))
-  const more=rows.length>size||visible.some(a=>groups[a.id]?.length===size)
+  const keys=visible.flatMap(author=>feedCollections.map(source=>source+'/'+author.id))
+  const remote=visible.flatMap(author=>feedCollections.flatMap(source=>(groups[source+'/'+author.id]||[]).map(row=>({
+    key:source+'/'+row.id,time:row.time,content:{row,author}
+  }))))
+  const activities=new Set(remote.flatMap(({content})=>content.author.id===uid&&content.row.activity?[content.row.activity.workoutId]:[]))
+  const local=localPosts.filter(post=>!post.workoutId||!activities.has(post.workoutId)).map(post=>({
+    key:'local/'+post.id,time:Date.parse(post.date)||0,content:{post}
+  }))
+  const rows=[...remote,...local].sort((a,b)=>b.time-a.time||b.key.localeCompare(a.key))
+  const loading=!authors||keys.some(key=>!(key in groups))
+  const more=rows.length>size||keys.some(key=>groups[key]?.length===size)
   useEffect(()=>{
     if(!end.current||loading||!more||typeof IntersectionObserver==='undefined')return
     const observer=new IntersectionObserver(entries=>{
@@ -179,12 +200,19 @@ export function GeneralFeed(){
     {error&&<p role="alert">{error} <button className="text-button" onClick={()=>{setError('');setRetry(n=>n+1)}}>Tentar novamente</button></p>}
     {!rows.length&&loading&&!error&&<div className="feed-placeholder" role="status" aria-label="Carregando publicações"/>}
     {!rows.length&&!loading&&<p>Nenhuma publicação disponível. <button className="text-button" onClick={()=>setRetry(n=>n+1)}>Atualizar</button></p>}
-    {rows.slice(0,size).map(({row,author})=><Publication key={row.id} row={row} author={author} authors={authors||[]} follow={follow(author)} service={service} remove={author.id===uid?()=>{
-      if(window.confirm('Excluir esta publicação?'))void act(row.id,async()=>{
-        await service.deleteMessage(row.id)
-        change(s=>({...s,posts:s.posts.filter(post=>uid+'_'+post.id!==row.id)}))
-      })
-    }:undefined}/>)}
+    {rows.slice(0,size).map(({key,content})=>{
+      if('post' in content)return <div key={key}>{renderLocalPost(content.post)}</div>
+      const {row,author}=content
+      return <Publication key={key} row={row} author={author} authors={authors||[]} follow={follow(author)} service={service} remove={author.id===uid?()=>{
+        if(window.confirm('Excluir esta publicação?'))void act(key,async()=>{
+          if(row.activity)await service.withdraw(row.activity.workoutId,'')
+          else {
+            await service.deleteMessage(row.id)
+            change(s=>({...s,posts:s.posts.filter(post=>uid+'_'+post.id!==row.id)}))
+          }
+        })
+      }:undefined}/>
+    })}
     {more&&<div ref={end}><button className="button secondary" disabled={loading} onClick={()=>setSize(n=>n+pageSize)}>{loading?'Carregando…':'Carregar mais'}</button></div>}
     <details><summary>Atletas e seguidores</summary>
       {authors?.filter(a=>a.id!==uid).map(a=><div key={a.id} className="feed-person"><span>{a.name}{a.private&&' · Conta privada'}</span>{follow(a)}</div>)}

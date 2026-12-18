@@ -7,3 +7,7 @@ Curtidas são documentos únicos por combinação de publicação e usuário. As
 O feed consulta publicações por autor, dentro das regras de leitura. O consumo de leituras aumenta conforme o número de autores e publicações. O plano gratuito está sujeito à cota do Firebase. O aviso de privacidade do autor e as solicitações dependem da sincronização do perfil. Contadores globais materializados e moderação automática não fazem parte desta versão.
 
 Para publicar os arquivos juntos pela CLI do Firebase, execute `firebase deploy --only firestore:rules,firestore:indexes --project sportlife-app-5cb98` na pasta do código-fonte. Para reversão, restaure a compilação anterior do GitHub Pages. Restaure as regras anteriores caso também precise suspender as novas operações de curtidas e comentários. Preserve os dados escritos durante a atualização.
+
+## Feed unificado e comentários
+
+A Comunidade intercala mensagens, atividades publicadas na Comunidade e registros anteriores visíveis só para a própria conta. Treinos enviados a clubes continuam nas páginas dos clubes. Use as regras atualizadas e os índices compostos das duas coleções, `sportlife_messages` e `sportlife_feed`, com `athlete` ascendente e `published` descendente. Os comentários são gravados em subcoleções com as mesmas permissões de leitura da publicação. O envio espera a confirmação do Firestore e preserva o texto se a gravação falhar.

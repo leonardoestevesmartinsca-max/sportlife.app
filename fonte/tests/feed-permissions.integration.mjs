@@ -1,3 +1,4 @@
+import {community} from '../src/cloud-social.ts'
 import assert from 'node:assert/strict'
 import {initializeApp} from '@firebase/app'
 import {connectFirestoreEmulator,getFirestore,doc,setDoc,updateDoc,collection,query,where,getDocsFromServer,getCountFromServer,deleteDoc,serverTimestamp,terminate} from '@firebase/firestore'
@@ -18,12 +19,22 @@ try{
  await deleteDoc(doc(viewer,like))
  assert.equal((await getCountFromServer(collection(owner,'sportlife_messages/owner_post/likes'))).data().count,0)
  const comment='sportlife_messages/owner_post/comments/first'
- await setDoc(doc(viewer,comment),{author:'viewer',text:'Parabéns!',created:serverTimestamp()})
+ const service=community(viewer,'viewer')
+ const message={source:'sportlife_messages',id:'owner_post'}
+ await service.comment(message,'Parabéns!')
+ assert.equal((await service.comments(message)).rows[0].text,'Parabéns!')
+ assert.equal((await service.interactionCounts(message)).comments,1)
+ await seed('sportlife_feed/owner_training',{athlete:{stringValue:'owner'}})
+ const activity={source:'sportlife_feed',id:'owner_training'}
+ await service.comment(activity,'Bom treino!')
+ assert.equal((await service.comments(activity)).rows[0].text,'Bom treino!')
+ assert.equal((await getDocsFromServer(query(collection(viewer,'sportlife_feed'),where('athlete','==','owner')))).size,1)
  await assert.rejects(setDoc(doc(viewer,comment+'2'),{author:'viewer',text:'  ',created:serverTimestamp()}),{code:'permission-denied'})
  const publicFollow='feedAuthors/owner/followers/other'
  await setDoc(doc(other,publicFollow),{accepted:true})
  await deleteDoc(doc(other,publicFollow))
  await seed('sportlife_directory/owner',{private:{booleanValue:true}})
+ await assert.rejects(service.comments(activity),{code:'permission-denied'})
  await assert.rejects(read(viewer),{code:'permission-denied'})
  await assert.rejects(getDocsFromServer(collection(viewer,'sportlife_messages/owner_post/comments')),{code:'permission-denied'})
  await assert.rejects(setDoc(doc(other,publicFollow),{accepted:true}),{code:'permission-denied'})
