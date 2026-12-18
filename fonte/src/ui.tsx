@@ -27,10 +27,10 @@ export function ProfileWeightField({weightKg}: {weightKg: number | null}) {
   </label>
 }
 
-export function Modal({title, close, children}: {title: string; close: () => void; children: ReactNode}) {
+export function Modal({title, close, children, className = ""}: {title: string; close: () => void; children: ReactNode; className?: string}) {
   const dialog = useSurfaceDialog()
   const titleId = useId()
-  return <dialog ref={dialog} className="modal surface-dialog" aria-labelledby={titleId}
+  return <dialog ref={dialog} className={"modal surface-dialog " + className} aria-labelledby={titleId}
     onCancel={event => {event.preventDefault(); close()}} onClick={event => {if (event.target === event.currentTarget) close()}}>
     <div className="modal-inner">
       <header className="modal-heading"><h2 id={titleId}>{title}</h2><button className="icon-button" type="button" aria-label="Fechar janela" onClick={close}><X size={19} aria-hidden="true"/></button></header>

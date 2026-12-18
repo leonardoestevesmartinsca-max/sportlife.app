@@ -1,4 +1,4 @@
-import {updateDoc,writeBatch,deleteDoc,collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
+import {documentId,getCountFromServer,getDocsFromServer,startAfter,type QueryDocumentSnapshot,type FirestoreError,updateDoc,writeBatch,deleteDoc,collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
 import type {Club,Workout,Post} from './model'
 import type {Published} from './rankings'
 
@@ -13,15 +13,50 @@ export function community(db:Firestore,uid:string) {
   const shares=(id:string)=>id ? collection(clubRef(id),'activities') : collection(db,feed)
   const receipt=(id:string)=>doc(db,'sportlife_private_v1',uid,'shared',id)
   return {
-    watchAuthors(cb:(v:{id:string,name:string}[])=>void,fail:Failure){return onSnapshot(collection(db,'feedAuthors'),s=>cb(s.docs.map(d=>({id:d.id,name:d.get('name')}))),fail)},
+    watchAuthors(cb:(v:{id:string,name:string,private?:boolean}[])=>void,fail:Failure){return onSnapshot(collection(db,'feedAuthors'),s=>cb(s.docs.map(d=>({id:d.id,name:d.get('name'),private:d.get('private')}))),fail)},
     watchFollowers(cb:(v:{id:string,accepted:boolean}[])=>void,fail:Failure){return onSnapshot(collection(db,'feedAuthors',uid,'followers'),s=>cb(s.docs.map(d=>({id:d.id,accepted:d.get('accepted')}))),fail)},
     approve(id:string){return updateDoc(doc(db,'feedAuthors',uid,'followers',id),{accepted:true})},
     unfollow(author:string,viewer=uid){return deleteDoc(doc(db,'feedAuthors',author,'followers',viewer))},
-    follow(author:string){return setDoc(doc(db,'feedAuthors',author,'followers',uid),{accepted:false})},
+    follow(author:string,publicProfile=false){return setDoc(doc(db,'feedAuthors',author,'followers',uid),{accepted:publicProfile})},
     watchFollow(author:string,cb:(state:string)=>void,fail:Failure){return onSnapshot(doc(db,'feedAuthors',author,'followers',uid),s=>cb(s.exists()?(s.get('accepted')?'accepted':'pending'):'none'),fail)},
-    watchMessages(author:string,cb:(v:{id:string,text:string,image:string,time:number}[])=>void,fail:Failure){
-      return onSnapshot(query(collection(db,'sportlife_messages'),where('athlete','==',author)),{includeMetadataChanges:true},s=>cb(s.metadata.fromCache?[]:s.docs.map(d=>({id:d.id,text:d.get('caption'),image:d.get('image'),time:d.get('published')?.toMillis()||0}))),fail)
+    watchMessages(author:string,size:number,cb:(v:{id:string,text:string,image:string,time:number}[])=>void,fail:(error:FirestoreError)=>void){
+      const byAuthor=query(collection(db,'sportlife_messages'),where('athlete','==',author))
+      const options={includeMetadataChanges:true}
+      let fallback:(()=>void)|undefined
+      const read=(snapshot:import('@firebase/firestore').QuerySnapshot)=>{
+        if(snapshot.metadata.fromCache)return cb([])
+        cb(snapshot.docs.map(d=>({id:d.id,text:d.get('caption'),image:d.get('image'),time:d.get('published')?.toMillis()||0}))
+          .sort((a,b)=>b.time-a.time||b.id.localeCompare(a.id)).slice(0,size))
+      }
+      const stop=onSnapshot(query(byAuthor,orderBy('published','desc'),orderBy(documentId(),'desc'),limit(size)),options,read,error=>{
+        if(error.code==='failed-precondition')fallback=onSnapshot(query(byAuthor,limit(100)),options,read,fail)
+        else fail(error)
+      })
+      return ()=>{stop();fallback?.()}
     },
+    watchLiked(id:string,cb:(liked:boolean)=>void,fail:Failure) {
+      return onSnapshot(doc(db,'sportlife_messages',id,'likes',uid),{includeMetadataChanges:true},snap=>{
+        if(!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites)cb(snap.exists())
+      },fail)
+    },
+    like(id:string,liked:boolean) {
+      const ref=doc(db,'sportlife_messages',id,'likes',uid)
+      return liked?setDoc(ref,{created:serverTimestamp()}):deleteDoc(ref)
+    },
+    async interactionCounts(id:string) {
+      const [likes,comments]=await Promise.all(['likes','comments'].map(kind=>getCountFromServer(collection(db,'sportlife_messages',id,kind))))
+      return {likes:likes.data().count,comments:comments.data().count}
+    },
+    async comments(id:string,cursor?:QueryDocumentSnapshot) {
+      const ref=collection(db,'sportlife_messages',id,'comments')
+      const page=await getDocsFromServer(query(ref,orderBy('created','desc'),orderBy(documentId(),'desc'),...(cursor?[startAfter(cursor)]:[]),limit(20)))
+      return {rows:page.docs.map(d=>({id:d.id,author:String(d.get('author')),text:String(d.get('text'))})),
+        next:page.size===20?page.docs.at(-1):undefined}
+    },
+    comment(id:string,text:string) {
+      return setDoc(doc(collection(db,'sportlife_messages',id,'comments')),{author:uid,text,created:serverTimestamp()})
+    },
+    deleteMessage(id:string){return deleteDoc(doc(db,'sportlife_messages',id))},
     configureClub(id:string,description:string,closed:boolean){return updateDoc(clubRef(id),{description,closed})},
     watchClubs(update:(rows:SharedClub[])=>void,fail:Failure) {
       const listeners=new Map<string,()=>void>()
@@ -51,7 +86,7 @@ export function community(db:Firestore,uid:string) {
     block(other:string){return setDoc(doc(db,'sportlife_directory',uid,'blocks',other),{since:serverTimestamp()})},
     post(post:Post){
       const batch=writeBatch(db)
-      batch.set(doc(db,'feedAuthors',uid),{name:post.author.slice(0,80)})
+      batch.set(doc(db,'feedAuthors',uid),{name:post.author.slice(0,80)},{merge:true})
       batch.set(doc(db,'sportlife_messages',uid+'_'+post.id),{athlete:uid,caption:post.text,image:post.image||'',published:serverTimestamp()})
       const chunks=JSON.stringify(post).match(/[\s\S]{1,140000}/gu)||[]
       chunks.forEach((content,i)=>batch.set(doc(db,'sportlife_private_v1',uid,'entries','posts_'+post.id+'_'+String(i).padStart(5,'0')),{content}))

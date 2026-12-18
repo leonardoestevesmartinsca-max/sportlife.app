@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {initializeApp} from '@firebase/app'
-import {connectFirestoreEmulator,getFirestore,doc,setDoc,updateDoc,collection,query,where,getDocsFromServer,serverTimestamp,terminate} from '@firebase/firestore'
+import {connectFirestoreEmulator,getFirestore,doc,setDoc,updateDoc,collection,query,where,getDocsFromServer,getCountFromServer,deleteDoc,serverTimestamp,terminate} from '@firebase/firestore'
 function client(id){const db=getFirestore(initializeApp({projectId:'demo-feed'},id));connectFirestoreEmulator(db,'127.0.0.1',18662,{mockUserToken:{sub:id,email_verified:true}});return db}
 const owner=client('owner'),viewer=client('viewer'),other=client('other')
 const http='http://127.0.0.1:18662/v1/projects/demo-feed/databases/(default)/documents/'
@@ -10,13 +10,29 @@ try{
  await seed('sportlife_directory/owner',{private:{booleanValue:false}})
  await setDoc(doc(owner,'sportlife_messages/owner_post'),{athlete:'owner',caption:'Teste',image:'',published:serverTimestamp()})
  assert.equal((await read(viewer)).size,1)
+ await setDoc(doc(owner,'feedAuthors/owner'),{name:'Atleta',private:false})
+ const like='sportlife_messages/owner_post/likes/viewer'
+ await setDoc(doc(viewer,like),{created:serverTimestamp()})
+ await assert.rejects(setDoc(doc(viewer,like),{created:serverTimestamp()}),{code:'permission-denied'})
+ assert.equal((await getCountFromServer(collection(owner,'sportlife_messages/owner_post/likes'))).data().count,1)
+ await deleteDoc(doc(viewer,like))
+ assert.equal((await getCountFromServer(collection(owner,'sportlife_messages/owner_post/likes'))).data().count,0)
+ const comment='sportlife_messages/owner_post/comments/first'
+ await setDoc(doc(viewer,comment),{author:'viewer',text:'Parabéns!',created:serverTimestamp()})
+ await assert.rejects(setDoc(doc(viewer,comment+'2'),{author:'viewer',text:'  ',created:serverTimestamp()}),{code:'permission-denied'})
+ const publicFollow='feedAuthors/owner/followers/other'
+ await setDoc(doc(other,publicFollow),{accepted:true})
+ await deleteDoc(doc(other,publicFollow))
  await seed('sportlife_directory/owner',{private:{booleanValue:true}})
  await assert.rejects(read(viewer),{code:'permission-denied'})
+ await assert.rejects(getDocsFromServer(collection(viewer,'sportlife_messages/owner_post/comments')),{code:'permission-denied'})
+ await assert.rejects(setDoc(doc(other,publicFollow),{accepted:true}),{code:'permission-denied'})
  const path='feedAuthors/owner/followers/viewer'
  await setDoc(doc(viewer,path),{accepted:false})
  await assert.rejects(updateDoc(doc(viewer,path),{accepted:true}),{code:'permission-denied'})
  await updateDoc(doc(owner,path),{accepted:true})
  assert.equal((await read(viewer)).size,1)
+ assert.equal((await getDocsFromServer(collection(viewer,'sportlife_messages/owner_post/comments'))).size,1)
  await assert.rejects(read(other),{code:'permission-denied'})
  await seed('sportlife_clubs/club',{owner:{stringValue:'owner'},description:{stringValue:'Antes'},closed:{booleanValue:false},lastMember:{stringValue:'owner'},count:{integerValue:'1'}})
  await updateDoc(doc(owner,'sportlife_clubs/club'),{description:'Depois'})

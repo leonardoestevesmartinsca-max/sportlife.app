@@ -108,27 +108,63 @@ service cloud.firestore {
       }
       allow get: if verified() && activePremium();
     }
+    function unblocked(author, viewer) {
+      return !exists(/databases/$(database)/documents/sportlife_directory/$(author)/blocks/$(viewer))
+        && !exists(/databases/$(database)/documents/sportlife_directory/$(viewer)/blocks/$(author));
+    }
+    function publicAthlete(author) {
+      return get(/databases/$(database)/documents/sportlife_directory/$(author)).data.private==false;
+    }
+    function canReadMessage(author) {
+      return verified() && (author==request.auth.uid ||
+        (unblocked(author,request.auth.uid) &&
+        (publicAthlete(author) ||
+         get(/databases/$(database)/documents/feedAuthors/$(author)/followers/$(request.auth.uid)).data.accepted==true)));
+    }
     match /feedAuthors/{author} {
+      function validAuthor() {
+        let d=request.resource.data;
+        return d.keys().hasOnly(['name','private']) && d.name is string && d.name.size()<=80 &&
+          (!('private' in d) || (d.private is bool &&
+           d.private==getAfter(/databases/$(database)/documents/sportlife_directory/$(author)).data.private));
+      }
       allow read: if verified();
-      allow create,update: if verified() && request.auth.uid==author && request.resource.data.keys().hasOnly(['name']) && request.resource.data.name is string && request.resource.data.name.size()<=80;
+      allow create,update: if verified() && request.auth.uid==author && validAuthor();
       match /followers/{viewer} {
         allow get: if verified() && (request.auth.uid==viewer || request.auth.uid==author);
         allow list: if verified() && request.auth.uid==author;
-        allow create: if verified() && request.auth.uid==viewer && viewer!=author && request.resource.data=={'accepted':false};
+        allow create: if verified() && request.auth.uid==viewer && viewer!=author &&
+          exists(/databases/$(database)/documents/feedAuthors/$(author)) && unblocked(author,viewer) &&
+          (request.resource.data=={'accepted':false} ||
+           (publicAthlete(author) && request.resource.data=={'accepted':true}));
         allow update: if verified() && request.auth.uid==author && request.resource.data=={'accepted':true};
         allow delete: if verified() && (request.auth.uid==author || request.auth.uid==viewer);
       }
     }
     match /sportlife_messages/{key} {
-      allow read: if verified() && (resource.data.athlete==request.auth.uid ||
-        (!exists(/databases/$(database)/documents/sportlife_directory/$(resource.data.athlete)/blocks/$(request.auth.uid)) &&
-        !exists(/databases/$(database)/documents/sportlife_directory/$(request.auth.uid)/blocks/$(resource.data.athlete)) &&
-        (get(/databases/$(database)/documents/sportlife_directory/$(resource.data.athlete)).data.private==false ||
-         get(/databases/$(database)/documents/feedAuthors/$(resource.data.athlete)/followers/$(request.auth.uid)).data.accepted==true)));
+      function canInteract() {
+        let path=/databases/$(database)/documents/sportlife_messages/$(key);
+        return exists(path) && canReadMessage(get(path).data.athlete);
+      }
+      allow read: if canReadMessage(resource.data.athlete);
+      match /likes/{viewer} {
+        allow read: if canInteract();
+        allow create: if canInteract() && request.auth.uid==viewer && request.resource.data=={'created':request.time};
+        allow delete: if canInteract() && request.auth.uid==viewer;
+      }
+      match /comments/{comment} {
+        allow read: if canInteract();
+        allow create: if canInteract() && request.resource.data.keys().hasOnly(['author','text','created'])
+          && request.resource.data.author==request.auth.uid && request.resource.data.created==request.time
+          && request.resource.data.text is string && request.resource.data.text.size()<=350
+          && request.resource.data.text.matches('(?s).*[^\\s].*');
+        allow delete: if canInteract() && request.auth.uid==resource.data.author;
+      }
       allow create: if verified() && key.matches(request.auth.uid+'_[a-zA-Z0-9-]{1,80}') && request.resource.data.athlete==request.auth.uid
         
         && request.resource.data.keys().hasOnly(['athlete','published','caption','image']) && request.resource.data.published==request.time
         && request.resource.data.caption is string && request.resource.data.caption.size()<=600 && request.resource.data.image is string
+        && (request.resource.data.image!='' || request.resource.data.caption.matches('(?s).*[^\\s].*'))
         && request.resource.data.image.size()<=600000 && (request.resource.data.image=='' || request.resource.data.image.matches('data:image/(webp|png);base64,[A-Za-z0-9+/=]+'));
       allow delete: if verified() && key.matches(request.auth.uid+'_[a-zA-Z0-9-]{1,80}');
     }

@@ -149,13 +149,21 @@ function PrivateData({user,children}:{user:User;children:ReactNode}) {
     const terms=[...new Set(keys.flatMap(k=>Array.from({length:Math.max(0,k.length-1)},(_,i)=>k.slice(0,i+2))))]
     return {name,...s.settings.region,private:s.settings.private!==false,terms,blockedNames:s.blocked}
   }
+  function updateFeedAuthor(s:State) {
+    const {name,private:isPrivate}=directoryData(s)
+    return setDoc(doc(db,'feedAuthors',user.uid),{name,private:isPrivate})
+  }
   const ready=Boolean(state?.settings.registered)
-  useEffect(()=>{if(ready&&state)void setDoc(directory,directoryData(state)).catch(()=>setProblem(true))},[user.uid,ready])
+  useEffect(()=>{
+    if(ready&&state)void setDoc(directory,directoryData(state))
+      .then(()=>{void updateFeedAuthor(state).catch(()=>{})}).catch(()=>setProblem(true))
+  },[user.uid,ready])
   function save(before:State,after:State,workoutId?:string){
     const prior=entries(before)
     const next=entries(after)
     const batch=writeBatch(db)
-    if(after.settings.name!==before.settings.name||after.settings.private!==before.settings.private||after.blocked!==before.blocked||after.settings.region!==before.settings.region)
+    const profileChanged=after.settings.name!==before.settings.name||after.settings.private!==before.settings.private
+    if(profileChanged||after.blocked!==before.blocked||after.settings.region!==before.settings.region)
       batch.set(directory,directoryData(after))
     for(const p of before.posts)if(p.mine&&!p.club&&!after.posts.some(x=>x.id===p.id))
       batch.delete(doc(db,'sportlife_messages',user.uid+'_'+p.id))
@@ -165,6 +173,7 @@ function PrivateData({user,children}:{user:User;children:ReactNode}) {
       batch.set(doc(ref,key),{content})
     for(const key of prior.keys()) if(!next.has(key)) batch.delete(doc(ref,key))
     const result=batch.commit()
+    if(profileChanged)void result.then(()=>updateFeedAuthor(after)).catch(()=>{})
     if(workoutId) return result
     void result.catch(()=>setProblem(true))
   }

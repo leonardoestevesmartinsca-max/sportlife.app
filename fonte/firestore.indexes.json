@@ -177,6 +177,20 @@
           "arrayConfig": "CONTAINS"
         }
       ]
+    },
+    {
+      "collectionGroup": "sportlife_messages",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "athlete",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "published",
+          "order": "DESCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [
