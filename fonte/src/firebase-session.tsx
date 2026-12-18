@@ -158,7 +158,7 @@ function PrivateData({user,children}:{user:User;children:ReactNode}) {
     if(ready&&state)void setDoc(directory,directoryData(state))
       .then(()=>{void updateFeedAuthor(state).catch(()=>{})}).catch(()=>setProblem(true))
   },[user.uid,ready])
-  function save(before:State,after:State,workoutId?:string){
+  function save(before:State,after:State,workoutId?:string,confirm=false){
     const prior=entries(before)
     const next=entries(after)
     const batch=writeBatch(db)
@@ -174,7 +174,7 @@ function PrivateData({user,children}:{user:User;children:ReactNode}) {
     for(const key of prior.keys()) if(!next.has(key)) batch.delete(doc(ref,key))
     const result=batch.commit()
     if(profileChanged)void result.then(()=>updateFeedAuthor(after)).catch(()=>{})
-    if(workoutId) return result
+    if(workoutId||confirm) return result
     void result.catch(()=>setProblem(true))
   }
   const exit=<button className="button secondary" onClick={()=>signOut(auth)}>Sair da conta</button>

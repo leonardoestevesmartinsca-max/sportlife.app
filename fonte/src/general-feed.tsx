@@ -1,10 +1,10 @@
 import {useEffect,useRef,useState,type ReactNode,type FormEvent} from 'react'
 import {Activity,Heart,LockKeyhole,MessageCircle} from 'lucide-react'
 import {useSport} from './store'
-import {km,shortTime,type Post} from './model'
-import {sportTracksDistance} from './domain.mjs'
+import {type Post} from './model'
+import {WorkoutFeedMetrics} from './workout-feed-metrics'
 import {Modal} from './ui'
-import {feedCollections,type community,type FeedEntry} from './cloud-social'
+import {feedCollections,type community,type FeedEntry,type CommentTarget} from './cloud-social'
 
 type Service=ReturnType<typeof community>
 type Row=FeedEntry
@@ -20,7 +20,8 @@ function publishedAgo(time:number){
   return relativeTime.format(-Math.floor(minutes/1440),'day')
 }
 
-function Comments({service,row,authors,close,refresh}:{service:Service,row:Row,authors:Author[],close:()=>void,refresh:()=>void}){
+export function Comments({service,row,authors,close,refresh}:{service:Service,row:CommentTarget,authors:Author[],close:()=>void,refresh:()=>void}){
+  const {cloudUid}=useSport()
   const [page,setPage]=useState<Awaited<ReturnType<Service['comments']>>>()
   const [draft,setDraft]=useState('')
   const [error,setError]=useState('')
@@ -48,17 +49,17 @@ function Comments({service,row,authors,close,refresh}:{service:Service,row:Row,a
     const text=draft.trim()
     if(!text)return
     void run(async()=>{
-      await service.comment(row,text)
+      const saved=await service.comment(row,text)
+      setPage(current=>({rows:[saved,...(current?.rows.filter(item=>item.id!==saved.id)||[])],next:current?.next}))
       setDraft('')
       refresh()
-      try{await load()}catch{setError('Comentário enviado. Atualize a lista para vê-lo.')}
     },'Não foi possível enviar. Tentar novamente.')
   }
   return <Modal title="Comentários" close={close} className="feed-comments">
     <div className="stack">
       {!page&&!error&&<p role="status">Carregando comentários…</p>}
       {page?.rows.length===0&&<p>Nenhum comentário.</p>}
-      {page?.rows.map(row=><div className="feed-comment" key={row.id}><strong>{authors.find(a=>a.id===row.author)?.name||'Atleta'}</strong><p>{row.text}</p></div>)}
+      {page?.rows.map(row=><div className="feed-comment" key={row.id}><strong>{row.author===cloudUid?'Você':authors.find(a=>a.id===row.author)?.name||'Atleta '+row.author.slice(0,6).toUpperCase()}</strong><p>{row.text}</p></div>)}
       {page?.next&&<button className="button secondary" disabled={busy} onClick={()=>void run(()=>load(true),'Não foi possível carregar mais comentários.')}>Carregar mais comentários</button>}
       {error&&<div role="alert">{error} <button className="text-button" disabled={busy} onClick={()=>void run(()=>load(),'Não foi possível carregar os comentários.')}>Atualizar lista</button></div>}
       <form className="stack" onSubmit={submit}>
@@ -108,8 +109,7 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
     {row.text&&<p className="feed-text">{row.text}</p>}
     {row.activity&&<div className="shared-workout"><Activity aria-hidden="true"/><span>
       <strong>{row.activity.sport}</strong>
-      <small>{sportTracksDistance(row.activity.sport)&&km(row.activity.distance)+' km · '}{shortTime(row.activity.seconds)}</small>
-    </span>{row.activity.trace&&<svg viewBox="0 0 320 320" width="88" height="88" role="img" aria-label="Traçado do treino"><path d={row.activity.trace} stroke="currentColor" strokeWidth="5" fill="none"/></svg>}</div>}
+    </span><WorkoutFeedMetrics workout={row.activity} route={Boolean(row.activity.trace)}/>{row.activity.trace&&<svg viewBox="0 0 320 320" width="88" height="88" role="img" aria-label="Traçado do treino"><path d={row.activity.trace} stroke="currentColor" strokeWidth="5" fill="none"/></svg>}</div>}
     {row.image&&<button className="feed-photo" onClick={()=>setPhoto(true)} aria-label="Ver foto da publicação"><img alt="Foto da publicação" loading="lazy" src={row.image}/></button>}
     <div className="feed-actions">
       <button className="text-button" aria-label={liked?'Remover curtida':'Curtir'} aria-pressed={Boolean(liked)} disabled={busy||liked===undefined} onClick={()=>void toggle()}><Heart size={20} fill={liked?'currentColor':'none'} aria-hidden="true"/> {counts?.likes??'…'} curtidas</button>

@@ -1,7 +1,10 @@
+import {Comments} from './general-feed'
+import type {CommentTarget,community as communityService} from './cloud-social'
+import {WorkoutFeedMetrics} from './workout-feed-metrics'
 import {useEffect, useState, type FormEvent} from 'react'
 import {Link,useNavigate} from 'react-router-dom'
-import {measure,routeCoordinates,sportTracksDistance} from './domain.mjs'
-import {formatClock,km,shortDate,type Workout,type Club,type Sport} from './model'
+import {measure,routeCoordinates} from './domain.mjs'
+import {shortDate,type Workout,type Club,type Sport} from './model'
 import {useSport} from './store'
 import {dataOf,Select,SportIcon} from './ui'
 import {leaders,rank,type Published} from './rankings'
@@ -57,6 +60,16 @@ export function JoinClub({club}:{club:Club}){
     {error&&<p role="alert">{error}</p>}</>
 }
 
+function ClubActivityComments({service,target}:{service:ReturnType<typeof communityService>,target:CommentTarget}){
+  const [open,setOpen]=useState(false)
+  const [count,setCount]=useState<number>()
+  function refresh(){void service.commentCount(target).then(setCount).catch(()=>setCount(undefined))}
+  useEffect(refresh,[service,target.id])
+  return <><button type="button" className="text-button" onClick={()=>setOpen(true)}>
+    {count===undefined?'Comentários':count===1?'1 comentário':count+' comentários'}
+  </button>{open&&<Comments service={service} row={target} authors={[]} close={()=>setOpen(false)} refresh={refresh}/>}</>
+}
+
 export function SharedActivities({club='',mine=false,empty=false}:{club?:string;mine?:boolean;empty?:boolean}){
   const {state,community,cloudUid,today}=useSport()
   const [members,setMembers]=useState(new Map<string,number>())
@@ -96,9 +109,10 @@ export function SharedActivities({club='',mine=false,empty=false}:{club?:string;
     {club&&<Board title={'Treinos concluídos · '+period} rows={board} unit="Treinos"/>}
     {[...rows].sort((a,b)=>b.published-a.published).map(p=><article className="panel roomy stack compact" key={p.athlete+p.workoutId}>
       <div className="caption-icon"><SportIcon sport={p.sport as Sport}/><div><h3>{p.sport}</h3><p>{label(p.athlete)} · {shortDate(new Date(p.completed).toISOString())}</p></div></div>
-      <strong>{formatClock(p.seconds)}{sportTracksDistance(p.sport)?' · '+km(p.distance)+' km':''}</strong>
+      <WorkoutFeedMetrics workout={p} route={Boolean(p.trace)}/>
       {p.caption&&<p className="post-copy">{p.caption}</p>}
       {p.trace&&<svg role="img" aria-label="Traçado publicado" width="100%" viewBox="0 0 320 320"><path d={p.trace} fill="none" stroke="currentColor" strokeWidth="3"/></svg>}
+      {community&&club&&<ClubActivityComments service={community} target={{source:'club',club,id:p.athlete+'_'+p.workoutId}}/>}
       {p.athlete===cloudUid&&<Link className="text-button" to={'/history/'+p.workoutId}>Ver no histórico</Link>}
     </article>)}
   </>

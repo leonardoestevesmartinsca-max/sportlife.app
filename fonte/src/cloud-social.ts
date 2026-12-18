@@ -10,13 +10,17 @@ export const feedCollections = ['sportlife_messages', 'sportlife_feed'] as const
 export type FeedCollection = typeof feedCollections[number]
 export type FeedEntry = {id:string, source:FeedCollection, text:string, image:string, time:number,
   activity?: Pick<Published,'workoutId'|'sport'|'seconds'|'distance'|'trace'>}
-type FeedReference = Pick<FeedEntry,'source'|'id'>
+export type CommentTarget = Pick<FeedEntry,'source'|'id'> | {source:'club';id:string;club:string}
 export function community(db:Firestore,uid:string) {
   const clubRef=(id:string)=>doc(db,clubs,id)
   const member=(id:string,user=uid)=>doc(clubRef(id),'members',user)
   const application=(id:string,user=uid)=>doc(clubRef(id),'requests',user)
   const shares=(id:string)=>id ? collection(clubRef(id),'activities') : collection(db,feed)
   const receipt=(id:string)=>doc(db,'sportlife_private_v1',uid,'shared',id)
+  function commentsRef(target:CommentTarget) {
+    const parent=target.source==='club'?doc(clubRef(target.club),'activities',target.id):doc(db,target.source,target.id)
+    return collection(parent,'comments')
+  }
   return {
     watchAuthors(cb:(v:{id:string,name:string,private?:boolean}[])=>void,fail:Failure){return onSnapshot(collection(db,'feedAuthors'),s=>cb(s.docs.map(d=>({id:d.id,name:d.get('name'),private:d.get('private')}))),fail)},
     watchFollowers(cb:(v:{id:string,accepted:boolean}[])=>void,fail:Failure){return onSnapshot(collection(db,'feedAuthors',uid,'followers'),s=>cb(s.docs.map(d=>({id:d.id,accepted:d.get('accepted')}))),fail)},
@@ -39,30 +43,34 @@ export function community(db:Firestore,uid:string) {
       })
       return ()=>{stop();fallback?.()}
     },
-    watchLiked({source,id}:FeedReference,cb:(liked:boolean)=>void,fail:Failure) {
+    watchLiked({source,id}:Pick<FeedEntry,'source'|'id'>,cb:(liked:boolean)=>void,fail:Failure) {
       return onSnapshot(doc(db,source,id,'likes',uid),{includeMetadataChanges:true},snap=>{
         if(!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites)cb(snap.exists())
       },fail)
     },
-    like({source,id}:FeedReference,liked:boolean) {
+    like({source,id}:Pick<FeedEntry,'source'|'id'>,liked:boolean) {
       const ref=doc(db,source,id,'likes',uid)
       return liked?setDoc(ref,{created:serverTimestamp()}):deleteDoc(ref)
     },
-    async interactionCounts({source,id}:FeedReference) {
+    async interactionCounts({source,id}:Pick<FeedEntry,'source'|'id'>) {
       const [likes,comments]=await Promise.all(['likes','comments'].map(kind=>getCountFromServer(collection(db,source,id,kind))))
       return {likes:likes.data().count,comments:comments.data().count}
     },
-    async comments({source,id}:FeedReference,cursor?:QueryDocumentSnapshot) {
-      const ref=collection(db,source,id,'comments')
+    async comments(target:CommentTarget,cursor?:QueryDocumentSnapshot) {
+      const ref=commentsRef(target)
       const page=await getDocsFromServer(query(ref,orderBy('created','desc'),orderBy(documentId(),'desc'),...(cursor?[startAfter(cursor)]:[]),limit(20)))
       return {rows:page.docs.map(d=>({id:d.id,author:String(d.get('author')),text:String(d.get('text'))})),
         next:page.size===20?page.docs.at(-1):undefined}
     },
-    async comment({source,id}:FeedReference,text:string) {
-      const ref=doc(collection(db,source,id,'comments'))
+    async comment(target:CommentTarget,text:string) {
+      const ref=doc(commentsRef(target))
       await runTransaction(db,async tx=>{
         tx.set(ref,{author:uid,text,created:serverTimestamp()})
       })
+      return {id:ref.id,author:uid,text}
+    },
+    async commentCount(target:CommentTarget) {
+      return (await getCountFromServer(commentsRef(target))).data().count
     },
     deleteMessage(id:string){return deleteDoc(doc(db,'sportlife_messages',id))},
     configureClub(id:string,description:string,closed:boolean){return updateDoc(clubRef(id),{description,closed})},

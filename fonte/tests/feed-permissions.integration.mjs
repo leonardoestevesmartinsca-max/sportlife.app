@@ -48,5 +48,16 @@ try{
  await seed('sportlife_clubs/club',{owner:{stringValue:'owner'},description:{stringValue:'Antes'},closed:{booleanValue:false},lastMember:{stringValue:'owner'},count:{integerValue:'1'}})
  await updateDoc(doc(owner,'sportlife_clubs/club'),{description:'Depois'})
  await assert.rejects(updateDoc(doc(viewer,'sportlife_clubs/club'),{closed:true}),{code:'permission-denied'})
- console.log('OK feed público, privado, aprovação, isolamento e proprietário do clube')
+ const clubActivity={source:'club',club:'club',id:'owner_training'}
+ await seed('sportlife_clubs/club/activities/owner_training',{athlete:{stringValue:'owner'}})
+ await seed('sportlife_clubs/club/members/viewer',{since:{timestampValue:'2026-01-01T00:00:00Z'}})
+ const saved=await service.comment(clubActivity,'Bom treino, equipe!')
+ assert.equal(saved.text,'Bom treino, equipe!')
+ assert.equal((await service.comments(clubActivity)).rows[0].id,saved.id)
+ assert.equal(await service.commentCount(clubActivity),1)
+ await assert.rejects(community(other,'other').comment(clubActivity,'Sem vínculo'),{code:'permission-denied'})
+ await assert.rejects(community(other,'other').comments(clubActivity),{code:'permission-denied'})
+ await seed('sportlife_directory/owner/blocks/viewer',{since:{timestampValue:'2026-01-01T00:00:00Z'}})
+ await assert.rejects(service.comments(clubActivity),{code:'permission-denied'})
+ console.log('OK comentários em postagens, atividades e clubes, com privacidade e bloqueios')
 }finally{await Promise.all([owner,viewer,other].map(terminate))}

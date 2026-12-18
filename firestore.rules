@@ -141,6 +141,12 @@ service cloud.firestore {
         allow delete: if verified() && (request.auth.uid==author || request.auth.uid==viewer);
       }
     }
+    function validFeedComment() {
+      let d=request.resource.data;
+      return d.keys().hasOnly(['author','text','created']) && d.author==request.auth.uid
+        && d.created==request.time && d.text is string && d.text.size()<=350
+        && d.text.matches('(?s).*[^\\s].*');
+    }
     match /{feedCollection}/{key} {
       function canInteract() {
         let path=/databases/$(database)/documents/$(feedCollection)/$(key);
@@ -153,10 +159,7 @@ service cloud.firestore {
       }
       match /comments/{comment} {
         allow read: if canInteract();
-        allow create: if canInteract() && request.resource.data.keys().hasOnly(['author','text','created'])
-          && request.resource.data.author==request.auth.uid && request.resource.data.created==request.time
-          && request.resource.data.text is string && request.resource.data.text.size()<=350
-          && request.resource.data.text.matches('(?s).*[^\\s].*');
+        allow create: if canInteract() && validFeedComment();
         allow delete: if canInteract() && request.auth.uid==resource.data.author;
       }
     }
@@ -250,6 +253,15 @@ service cloud.firestore {
         allow delete: if verified() && who == request.auth.uid && !clubOwner(id) && changesCount(-1);
       }
       match /activities/{key} {
+        match /comments/{comment} {
+          function canCommentOnActivity() {
+            let parent=/databases/$(database)/documents/sportlife_clubs/$(id)/activities/$(key);
+            return inClub(id) && exists(parent) && unblocked(get(parent).data.athlete,request.auth.uid);
+          }
+          allow read: if canCommentOnActivity();
+          allow create: if canCommentOnActivity() && validFeedComment();
+          allow delete: if canCommentOnActivity() && resource.data.author==request.auth.uid;
+        }
         allow read: if inClub(id);
         allow create: if inClub(id) && validSummary(key);
         allow delete: if verified() && resource.data.athlete == request.auth.uid;

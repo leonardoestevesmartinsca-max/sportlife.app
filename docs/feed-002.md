@@ -11,3 +11,7 @@ Para publicar os arquivos juntos pela CLI do Firebase, execute `firebase deploy 
 ## Feed unificado e comentários
 
 A Comunidade intercala mensagens, atividades publicadas na Comunidade e registros anteriores visíveis só para a própria conta. Treinos enviados a clubes continuam nas páginas dos clubes. Use as regras atualizadas e os índices compostos das duas coleções, `sportlife_messages` e `sportlife_feed`, com `athlete` ascendente e `published` descendente. Os comentários são gravados em subcoleções com as mesmas permissões de leitura da publicação. O envio espera a confirmação do Firestore e preserva o texto se a gravação falhar.
+
+### Comentários de treino e métricas
+
+O diálogo de comentários mostra o novo comentário assim que o Firestore confirma a gravação. Atividades de clubes também aceitam comentários quando as regras atualizadas estiverem publicadas. A autorização verifica o vínculo com o clube e os bloqueios nos dois sentidos. Esta revisão usa os índices existentes. O cartão de um treino com trajeto mostra distância, pace médio em min/km e tempo total, com base nas métricas gravadas na atividade.

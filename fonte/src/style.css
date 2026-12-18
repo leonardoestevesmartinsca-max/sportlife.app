@@ -776,3 +776,8 @@ summary {cursor:pointer;color:hsl(var(--foreground));font-size:.875rem;padding:9
 .feed-actions button[aria-pressed="true"] {color:#c6f432}
 .feed-placeholder {min-height:120px; border-radius:14px; background:#202020}
 dialog.feed-comments {margin:auto auto 0; max-height:85dvh; width:min(100%,540px); border-radius:16px 16px 0 0}
+
+.workout-feed-metrics {display:flex; flex-wrap:wrap; gap:8px 16px; flex:1 1 auto}
+.workout-feed-metrics > span {display:grid; gap:2px}
+.workout-feed-metrics strong {white-space:nowrap}
+.shared-workout:has(.workout-feed-metrics) {flex-wrap:wrap}
