@@ -739,7 +739,7 @@ summary {cursor:pointer;color:hsl(var(--foreground));font-size:.875rem;padding:9
 .account-community {margin-top:1rem}
 .account-community .post-card {overflow-wrap:anywhere;border-top:1px solid hsl(var(--border))}
 
-.gps-setup-actions {max-width:620px;margin:auto}
+.gps-setup-actions {width:100%;max-width:620px;margin:auto;gap:12px}
 .gps-setup-actions .button {min-height:48px;white-space:normal;text-align:center;line-height:1.2;padding-inline:8px}
 .gps-setup .gps-workout-title {padding-inline:12px}
 .gps-setup .satellite-heading > a {flex-shrink:0}
@@ -754,7 +754,11 @@ summary {cursor:pointer;color:hsl(var(--foreground));font-size:.875rem;padding:9
 .ranking td:first-child {color:hsl(var(--primary-highlight-soft));font-weight:700}
 .favorite-sport .sport-choice {display:flex;flex-direction:column;justify-content:center;align-items:center;overflow-wrap:normal}
 .favorite-sport .sport-choice strong {overflow-wrap:normal}
-.gps-setup-actions .button {border-radius:999px;min-height:46px}
+.gps-setup-actions .button {border-radius:999px;min-height:52px;font-weight:700}
+.gps-setup-actions .button:active:not(:disabled) {transform:scale(.98)}
+.gps-setup-actions .button:focus-visible {outline:3px solid currentColor;outline-offset:2px}
+@media(max-width:420px) and (min-height:520px) {.gps-setup-actions {grid-template-columns:1fr;gap:8px}}
+.gps-setup .gps-dock {position:sticky;bottom:0;z-index:2}
 .recorder-back:not(:focus-visible) {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .recorder-back:focus-visible {background:var(--background);color:inherit;padding:.75rem}
 

@@ -59,5 +59,18 @@ try{
  await assert.rejects(community(other,'other').comments(clubActivity),{code:'permission-denied'})
  await seed('sportlife_directory/owner/blocks/viewer',{since:{timestampValue:'2026-01-01T00:00:00Z'}})
  await assert.rejects(service.comments(clubActivity),{code:'permission-denied'})
+ await seed('sportlife_clubs/club/members/owner',{since:{timestampValue:'2026-01-01T00:00:00Z'}})
+ const manager=community(owner,'owner')
+ await manager.configureClub('club','Fechado',true)
+ await assert.rejects(manager.membership('club',true,'other'),{code:'permission-denied'})
+ await community(other,'other').request('club')
+ await assert.rejects(community(other,'other').membership('club',true),{code:'permission-denied'})
+ await manager.membership('club',true,'other')
+ await manager.setClubAdmin('club','other',true)
+ await assert.rejects(community(other,'other').setClubAdmin('club','viewer',true),{code:'permission-denied'})
+ const event={club:'club',id:'evento',title:'Corrida',place:'Parque',time:'07:00',day:'2027-01-01'}
+ await manager.createEvent(event)
+ await service.answer('club','evento','Vou')
+ await assert.rejects(service.createEvent({...event,id:'outro'}),{code:'permission-denied'})
  console.log('OK comentários em postagens, atividades e clubes, com privacidade e bloqueios')
 }finally{await Promise.all([owner,viewer,other].map(terminate))}

@@ -194,7 +194,13 @@ service cloud.firestore {
       allow create: if verified() && validSummary(key);
       allow delete: if verified() && resource.data.athlete == request.auth.uid;
     }
+    match /sportlife_general_events/{event} {
+      allow read: if verified();
+    }
     match /sportlife_clubs/{id} {
+      function managesMembers() {
+        return clubOwner(id) || (inClub(id) && get(memberPath(id,request.auth.uid)).data.get('admin',false)==true);
+      }
       function validCity(d) {
         return d.cityId is string && d.cityId.matches('[0-9]{7}') && d.uf is string && d.uf.matches('[A-Z]{2}')
           && get(/databases/$(database)/documents/sportlife_cities/$(d.uf)).data[d.cityId] == d.city
@@ -215,7 +221,7 @@ service cloud.firestore {
         let who = d.lastMember;
         let path = memberPath(id,who);
         return d.diff(resource.data).affectedKeys().hasOnly(['lastMember','count'])
-          && who is string && who.size() <= 128 && (who == request.auth.uid || resource.data.owner == request.auth.uid)
+          && who is string && who.size() <= 128 && (who == request.auth.uid || managesMembers())
           && d.count is int && d.count >= 1
           && ((!exists(path) && existsAfter(path) && d.count == resource.data.count+1)
             || (exists(path) && !existsAfter(path) && d.count == resource.data.count-1));
@@ -227,12 +233,12 @@ service cloud.firestore {
           request.resource.data.description is string && request.resource.data.description.size()>0 &&
           request.resource.data.description.size()<=280 && request.resource.data.closed is bool));
       match /requests/{who} {
-        allow get: if verified() && (request.auth.uid == who || clubOwner(id));
-        allow list: if clubOwner(id);
+        allow get: if verified() && (request.auth.uid == who || managesMembers());
+        allow list: if managesMembers();
         allow create, update: if verified() && request.auth.uid == who && !inClub(id)
           && get(clubPath(id)).data.closed == true
           && request.resource.data.keys().hasOnly(['requested']) && request.resource.data.requested == request.time;
-        allow delete: if verified() && request.auth.uid == who;
+        allow delete: if verified() && (request.auth.uid == who || managesMembers());
       }
       match /members/{who} {
         function changesCount(delta) {
@@ -240,17 +246,35 @@ service cloud.firestore {
           return after.lastMember == who && after.count == get(clubPath(id)).data.count + delta;
         }
         function admission() {
-          let pending = /databases/$(database)/documents/sportlife_clubs/$(id)/requests/$(who);
           return (!exists(clubPath(id)) && who == request.auth.uid && getAfter(clubPath(id)).data.owner == who)
             || (exists(clubPath(id)) && changesCount(1) &&
               ((who == request.auth.uid && get(clubPath(id)).data.closed == false)
-              || false));
+              || (managesMembers() && get(clubPath(id)).data.closed == true
+                && exists(/databases/$(database)/documents/sportlife_clubs/$(id)/requests/$(who))
+                && !existsAfter(/databases/$(database)/documents/sportlife_clubs/$(id)/requests/$(who)))));
         }
         allow get: if verified() && (who == request.auth.uid || inClub(id));
         allow list: if inClub(id);
         allow create: if verified() && request.resource.data.keys().hasOnly(['since'])
           && request.resource.data.since == request.time && admission();
+        allow update: if clubOwner(id) && who!=request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admin','changedBy','changedAt'])
+          && request.resource.data.admin is bool && request.resource.data.changedBy==request.auth.uid && request.resource.data.changedAt==request.time;
         allow delete: if verified() && who == request.auth.uid && !clubOwner(id) && changesCount(-1);
+      }
+      match /events/{event} {
+        allow read: if inClub(id);
+        allow create: if clubOwner(id) && request.resource.data.keys().hasOnly(['title','day','time','place','author','created'])
+          && request.resource.data.author==request.auth.uid && request.resource.data.created==request.time
+          && request.resource.data.title is string && request.resource.data.title.size()>0 && request.resource.data.title.size()<=75
+          && request.resource.data.place is string && request.resource.data.place.size()>0 && request.resource.data.place.size()<=100
+          && request.resource.data.day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && request.resource.data.time.matches('([01][0-9]|2[0-3]):[0-5][0-9]');
+        match /rsvp/{who} {
+          allow get: if inClub(id) && request.auth.uid==who;
+          allow create,update: if inClub(id) && request.auth.uid==who
+            && exists(/databases/$(database)/documents/sportlife_clubs/$(id)/events/$(event))
+            && request.resource.data.keys().hasOnly(['answer']) && request.resource.data.answer in ['Vou','Talvez','Não vou'];
+        }
       }
       match /activities/{key} {
         match /comments/{comment} {

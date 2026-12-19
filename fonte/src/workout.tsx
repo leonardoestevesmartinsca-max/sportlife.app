@@ -439,7 +439,7 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
     {rest.ended && <p role="status">Descanso concluído.</p>}</>
   const recordingActions = <>
     {running ? <button className="button primary" onClick={() => stop('paused')}><Pause size={19}/>Pausar</button>
-      : <button className="button primary" disabled={requesting || (recordingMode === 'gps' && !gpsSupported)} onClick={resume}><Play size={19}/>Retomar</button>}
+      : <button className="button primary" aria-busy={requesting} disabled={requesting || (recordingMode === 'gps' && !gpsSupported)} onClick={resume}><Play size={19}/>Retomar</button>}
     <button className="button secondary" disabled={requesting} onClick={() => stop('review')}><Flag size={18}/>Finalizar</button>
   </>
 
@@ -484,8 +484,8 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
     }}/>
     <footer className="gps-dock light-panel">
       <div className="gps-actions gps-setup-actions" role="group" aria-label="Preparação da atividade">
-        <button type="button" className="button secondary" disabled={requesting} onClick={() => setShowExercise(true)}>Selecionar Exercício</button>
-        <button type="button" className="button primary" disabled={requesting || (!isManual && locatingPreview && permission !== 'granted')} onClick={() => isManual ? start('manual') : withGps(position => start('gps', position))}>{requesting?'Localizando…':'Gravar atividade'}</button>
+        <button type="button" className="button secondary" aria-haspopup="dialog" disabled={requesting} onClick={() => setShowExercise(true)}>Selecionar Exercício</button>
+        <button type="button" className="button primary" aria-busy={requesting} disabled={requesting || (!isManual && locatingPreview && permission !== 'granted')} onClick={() => isManual ? start('manual') : withGps(position => start('gps', position))}>{requesting?'Localizando…':'Gravar atividade'}</button>
       </div>
     </footer>
     {showExercise && <Modal title="Selecionar Exercício" close={() => setShowExercise(false)}>

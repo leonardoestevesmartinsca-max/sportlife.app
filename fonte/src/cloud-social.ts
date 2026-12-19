@@ -1,5 +1,5 @@
 import {documentId,getCountFromServer,getDocsFromServer,startAfter,type QueryDocumentSnapshot,type FirestoreError,updateDoc,writeBatch,deleteDoc,collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
-import type {Club,Workout,Post} from './model'
+import type {Club,ClubEvent,Workout,Post} from './model'
 import type {Published} from './rankings'
 
 export type SharedClub = Club & {owner:string; count:number}
@@ -123,6 +123,26 @@ export function community(db:Firestore,uid:string) {
     },
     watchRequests(id:string,update:(users:string[])=>void,fail:Failure) {
       return onSnapshot(collection(clubRef(id),'requests'),s=>update(s.docs.map(d=>d.id)),fail)
+    },
+    watchEvents(id:string,update:(events:ClubEvent[])=>void,fail:Failure) {
+      const ref=id?collection(clubRef(id),'events'):collection(db,'sportlife_general_events')
+      return onSnapshot(query(ref,orderBy('day'),limit(100)),snap=>update(snap.docs.map(d=>({...d.data(),id:d.id,club:id}) as ClubEvent)),fail)
+    },
+    createEvent(event:ClubEvent) {
+      const {title,day,time,place}=event
+      return setDoc(doc(clubRef(event.club),'events',event.id),{title,day,time,place,author:uid,created:serverTimestamp()})
+    },
+    watchAnswer(id:string,event:string,update:(answer:ClubEvent['rsvp'])=>void,fail:Failure) {
+      return onSnapshot(doc(clubRef(id),'events',event,'rsvp',uid),s=>update(s.data()?.answer),fail)
+    },
+    answer(id:string,event:string,answer:string) {
+      return setDoc(doc(clubRef(id),'events',event,'rsvp',uid),{answer})
+    },
+    watchRoster(id:string,update:(v:{id:string,admin:boolean}[])=>void,fail:Failure){
+      return onSnapshot(collection(clubRef(id),'members'),snap=>update(snap.docs.map(d=>({id:d.id,admin:d.get('admin')===true}))),fail)
+    },
+    setClubAdmin(id:string,who:string,admin:boolean){
+      return updateDoc(member(id,who),{admin,changedBy:uid,changedAt:serverTimestamp()})
     },
     watchMembers(id:string,update:(m:Map<string,number>)=>void,fail:Failure) {
       return onSnapshot(collection(clubRef(id),'members'),s=>update(new Map(s.docs.map(d=>[d.id,d.get('since')?.toMillis()??Infinity]))),fail)

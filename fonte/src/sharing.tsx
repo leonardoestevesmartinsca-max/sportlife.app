@@ -54,7 +54,7 @@ export function JoinClub({club}:{club:Club}){
     }catch{setError(problem)}finally{setBusy(false)}
   }
   return <>{club.mine?<><span className="badge">Criador</span>
-    {requests.map(user=><button key={user} className="button secondary" disabled={busy} onClick={()=>handle(user)}>Aceitar {alias(user)}</button>)}</>
+    {requests.map(user=><span key={user} className="actions"><button key={user} className="button secondary" disabled={busy} onClick={()=>handle(user)}>Aceitar {alias(user)}</button><button className="button secondary" disabled={busy} onClick={async()=>{setBusy(true);try{await community?.refuse(club.id,user)}catch{setError(problem)}finally{setBusy(false)}}}>Recusar {alias(user)}</button></span>)}</>
     :<button disabled={busy} className="button primary" onClick={()=>handle()}>{club.joined?'Sair do clube':club.closed?'Solicitar entrada':'Participar do clube'}</button>}
     {club.closed&&!club.joined&&cloudUid&&<small>Seu identificador é {alias(cloudUid)}.</small>}
     {error&&<p role="alert">{error}</p>}</>

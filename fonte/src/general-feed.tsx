@@ -123,6 +123,9 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
 
 export function GeneralFeed({localPosts,renderLocalPost}:{localPosts:Post[],renderLocalPost:(post:Post)=>ReactNode}){
   const {community:service,cloudUid:uid,message,change}=useSport()
+  const [search,setSearch]=useState('')
+  const normalize=(value:string)=>value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
+  const [selected,setSelected]=useState<Author>()
   const [authors,setAuthors]=useState<Author[]>()
   const [relations,setRelations]=useState<Record<string,string>>({})
   const [groups,setGroups]=useState<Record<string,Row[]>>({})
@@ -214,12 +217,14 @@ export function GeneralFeed({localPosts,renderLocalPost}:{localPosts:Post[],rend
       }:undefined}/>
     })}
     {more&&<div ref={end}><button className="button secondary" disabled={loading} onClick={()=>setSize(n=>n+pageSize)}>{loading?'Carregando…':'Carregar mais'}</button></div>}
-    <details><summary>Atletas e seguidores</summary>
-      {authors?.filter(a=>a.id!==uid).map(a=><div key={a.id} className="feed-person"><span>{a.name}{a.private&&' · Conta privada'}</span>{follow(a)}</div>)}
+    <details><summary>Atletas e seguidores</summary><label>Pesquisar atleta<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Nome ou identificador"/></label>
+      {search&&!authors?.some(a=>a.id!==uid&&normalize(a.name+' '+a.id).includes(normalize(search)))&&<p>Nenhum atleta encontrado.</p>}
+      {authors?.filter(a=>a.id!==uid&&normalize(a.name+' '+a.id).includes(normalize(search))).slice(0,50).map(a=><div key={a.id} className="feed-person"><button className="text-button" onClick={()=>setSelected(a)}>{a.name}</button><span>{a.private&&' · Conta privada'}</span>{follow(a)}</div>)}
       {followers.map(f=><div key={f.id} className="feed-person"><span>{authors?.find(a=>a.id===f.id)?.name||'Atleta'}</span>
         {!f.accepted&&<button className="button secondary" disabled={busy[f.id]} onClick={()=>void act(f.id,()=>service.approve(f.id))}>Aceitar</button>}
         <button className="button secondary" disabled={busy[f.id]} onClick={()=>void act(f.id,()=>service.unfollow(uid,f.id))}>{f.accepted?'Remover seguidor':'Recusar'}</button>
       </div>)}
     </details>
+    {selected&&<Modal title={selected.name} close={()=>setSelected(undefined)}><p>{selected.private?'Perfil privado':'Perfil público'}</p><p>Identificador: {selected.id}</p>{follow(selected)}</Modal>}
   </section>
 }
