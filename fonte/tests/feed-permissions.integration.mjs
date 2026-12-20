@@ -21,7 +21,9 @@ try{
  const comment='sportlife_messages/owner_post/comments/first'
  const service=community(viewer,'viewer')
  const message={source:'sportlife_messages',id:'owner_post'}
- await service.comment(message,'Parabéns!')
+ const operation=crypto.randomUUID()
+ await Promise.all([service.comment(message,'Parabéns!',operation),service.comment(message,'Parabéns!',operation)])
+ assert.equal((await community(owner,'owner').comments(message)).rows[0].id,operation)
  assert.equal((await service.comments(message)).rows[0].text,'Parabéns!')
  assert.equal((await service.interactionCounts(message)).comments,1)
  await seed('sportlife_feed/owner_training',{athlete:{stringValue:'owner'}})

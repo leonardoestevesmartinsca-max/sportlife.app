@@ -43,6 +43,13 @@ export function community(db:Firestore,uid:string) {
       })
       return ()=>{stop();fallback?.()}
     },
+    watchLinked(source:FeedCollection,id:string,update:(row:(FeedEntry&{athlete:string})|undefined)=>void){
+      return onSnapshot(doc(db,source,id),{includeMetadataChanges:true},snap=>{
+        if(!snap.exists()||snap.metadata.fromCache){update(undefined);return}
+        update({id,source,athlete:snap.get('athlete'),time:snap.get('published')?.toMillis()||0,text:snap.get('caption'),image:snap.get('image')||'',
+          activity:source===feed?snap.data() as FeedEntry['activity']:undefined})
+      },()=>update(undefined))
+    },
     watchLiked({source,id}:Pick<FeedEntry,'source'|'id'>,cb:(liked:boolean)=>void,fail:Failure) {
       return onSnapshot(doc(db,source,id,'likes',uid),{includeMetadataChanges:true},snap=>{
         if(!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites)cb(snap.exists())
@@ -59,15 +66,21 @@ export function community(db:Firestore,uid:string) {
     async comments(target:CommentTarget,cursor?:QueryDocumentSnapshot) {
       const ref=commentsRef(target)
       const page=await getDocsFromServer(query(ref,orderBy('created','desc'),orderBy(documentId(),'desc'),...(cursor?[startAfter(cursor)]:[]),limit(20)))
-      return {rows:page.docs.map(d=>({id:d.id,author:String(d.get('author')),text:String(d.get('text'))})),
+      return {rows:page.docs.map(d=>({id:d.id,author:String(d.get('author')),text:String(d.get('text')),time:d.get('created')?.toMillis()||0})),
         next:page.size===20?page.docs.at(-1):undefined}
     },
-    async comment(target:CommentTarget,text:string) {
-      const ref=doc(commentsRef(target))
-      await runTransaction(db,async tx=>{
+    async comment(target:CommentTarget,text:string,operation=crypto.randomUUID()) {
+      const ref=doc(commentsRef(target),operation)
+      const existingTime=await runTransaction(db,async tx=>{
+        const existing=await tx.get(ref)
+        if(existing.exists()){
+          if(existing.get('author')!==uid||existing.get('text')!==text)throw Error('O comentário já foi enviado com outro conteúdo.')
+          return existing.get('created')?.toMillis()
+        }
         tx.set(ref,{author:uid,text,created:serverTimestamp()})
+        return undefined
       })
-      return {id:ref.id,author:uid,text}
+      return {id:ref.id,author:uid,text,time:existingTime??Date.now()}
     },
     async commentCount(target:CommentTarget) {
       return (await getCountFromServer(commentsRef(target))).data().count

@@ -785,3 +785,17 @@ dialog.feed-comments {margin:auto auto 0; max-height:85dvh; width:min(100%,540px
 .workout-feed-metrics > span {display:grid; gap:2px}
 .workout-feed-metrics strong {white-space:nowrap}
 .shared-workout:has(.workout-feed-metrics) {flex-wrap:wrap}
+
+.feed-menu {position:relative}
+.feed-menu summary {display:grid;place-items:center;min-width:44px;min-height:44px;cursor:pointer;list-style:none}
+.feed-menu[open] > div {position:absolute;right:0;z-index:3;display:grid;padding:8px;background:#0a0a0a;border:1px solid #777;border-radius:12px}
+.feed-menu button {min-height:44px;color:white;background:transparent}
+.feed-actions .feed-share {margin-left:auto}
+.feed-publication .shared-workout {display:grid;grid-template-columns:auto 1fr;gap:10px;padding:12px}
+.feed-publication .shared-workout svg[role="img"] {grid-column:1/-1;grid-row:2;width:100%;height:180px}
+.feed-publication .workout-feed-metrics {grid-column:1/-1}
+.workout-feed-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.workout-feed-metrics strong {white-space:normal}
+.feed-comments .modal-inner {max-height:80dvh;overflow:auto}
+.feed-comments form {position:sticky;bottom:0;background:hsl(var(--card));padding-block:8px}
+.feed-comment time {font-size:.8em}

@@ -64,6 +64,7 @@ function Composer({club, close}: {club?: string; close: () => void}) {
   const {state, change, message, community} = useSport()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [valid,setValid]=useState(false)
   async function submit(e: FormEvent<HTMLFormElement>) {
     const values = dataOf(e)
     const text = String(values.get('text')).trim()
@@ -79,7 +80,7 @@ function Composer({club, close}: {club?: string; close: () => void}) {
     } catch (issue) {setError(issue instanceof Error ? issue.message : 'Não foi possível processar a imagem.')}
     finally {setBusy(false)}
   }
-  return <Modal title="Nova publicação" close={close}>{community&&<p>{club?'Esta publicação ficará na sua conta.':state.settings.private?'Somente seguidores aprovados poderão ver.':'Esta publicação aparecerá no feed geral.'} Para compartilhar um treino, abra o <Link to="/history">histórico</Link> e escolha Publicar.</p>}<form className="stack" onSubmit={submit}><label>Mensagem<textarea name="text" rows={4} maxLength={600} placeholder="Como foi seu treino?"/></label><label><span><ImagePlus size={16}/> Foto (opcional)</span><input type="file" name="image" accept={photoAccept}/></label>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions"><button className="button secondary" type="button" onClick={close}>Cancelar</button><button className="button primary" disabled={busy}>{busy ? 'Processando…' : 'Publicar'}</button></div></form></Modal>
+  return <Modal title="Nova publicação" close={close}>{community&&<p>{club?'Esta publicação ficará na sua conta.':state.settings.private?'Somente seguidores aprovados poderão ver.':'Esta publicação aparecerá no feed geral.'} Para compartilhar um treino, abra o <Link to="/history">histórico</Link> e escolha Publicar.</p>}<form className="stack" onChange={e=>{const values=new FormData(e.currentTarget);setValid(Boolean(String(values.get("text")||"").trim()||(values.get("image") as File)?.size))}} onSubmit={submit}><label>Mensagem<textarea name="text" rows={4} maxLength={600} placeholder="O que está treinando hoje?"/></label><label><span><ImagePlus size={16}/> Foto (opcional)</span><input type="file" name="image" accept={photoAccept}/></label>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions"><button className="button secondary" type="button" onClick={close}>Cancelar</button><button className="button primary" disabled={busy||!valid}>{busy ? 'Processando…' : 'Publicar'}</button></div></form></Modal>
 }
 
 export function CommunityPage() {

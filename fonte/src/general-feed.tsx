@@ -1,9 +1,10 @@
 import {useEffect,useRef,useState,type ReactNode,type FormEvent} from 'react'
-import {Activity,Heart,LockKeyhole,MessageCircle} from 'lucide-react'
+import {Activity,Share2,MoreHorizontal,Heart,LockKeyhole,MessageCircle} from 'lucide-react'
 import {useSport} from './store'
 import {type Post} from './model'
 import {WorkoutFeedMetrics} from './workout-feed-metrics'
-import {Modal} from './ui'
+import {useSearchParams,Link} from 'react-router-dom'
+import {SaveButton,Modal} from './ui'
 import {feedCollections,type community,type FeedEntry,type CommentTarget} from './cloud-social'
 
 type Service=ReturnType<typeof community>
@@ -27,6 +28,7 @@ export function Comments({service,row,authors,close,refresh}:{service:Service,ro
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const locked=useRef(false)
+  const attempt=useRef<{text:string,id:ReturnType<typeof crypto.randomUUID>}|undefined>(undefined)
   async function load(more=false){
     const result=await service.comments(row,more?page?.next:undefined)
     setPage(more?{...result,rows:[...(page?.rows||[]),...result.rows]}:result)
@@ -49,7 +51,9 @@ export function Comments({service,row,authors,close,refresh}:{service:Service,ro
     const text=draft.trim()
     if(!text)return
     void run(async()=>{
-      const saved=await service.comment(row,text)
+      if(attempt.current?.text!==text)attempt.current={id:crypto.randomUUID(),text}
+      const saved=await service.comment(row,text,attempt.current.id)
+      attempt.current=undefined
       setPage(current=>({rows:[saved,...(current?.rows.filter(item=>item.id!==saved.id)||[])],next:current?.next}))
       setDraft('')
       refresh()
@@ -59,12 +63,12 @@ export function Comments({service,row,authors,close,refresh}:{service:Service,ro
     <div className="stack">
       {!page&&!error&&<p role="status">Carregando comentários…</p>}
       {page?.rows.length===0&&<p>Nenhum comentário.</p>}
-      {page?.rows.map(row=><div className="feed-comment" key={row.id}><strong>{row.author===cloudUid?'Você':authors.find(a=>a.id===row.author)?.name||'Atleta '+row.author.slice(0,6).toUpperCase()}</strong><p>{row.text}</p></div>)}
+      {page?.rows.map(row=><div className="feed-comment" key={row.id}><strong>{row.author===cloudUid?'Você':authors.find(a=>a.id===row.author)?.name||'Atleta '+row.author.slice(0,6).toUpperCase()}</strong> <time dateTime={new Date(row.time).toISOString()}>{publishedAgo(row.time)}</time><p>{row.text}</p></div>)}
       {page?.next&&<button className="button secondary" disabled={busy} onClick={()=>void run(()=>load(true),'Não foi possível carregar mais comentários.')}>Carregar mais comentários</button>}
       {error&&<div role="alert">{error} <button className="text-button" disabled={busy} onClick={()=>void run(()=>load(),'Não foi possível carregar os comentários.')}>Atualizar lista</button></div>}
       <form className="stack" onSubmit={submit}>
         <label>Escreva um comentário<textarea rows={2} maxLength={350} value={draft} disabled={busy} onChange={e=>setDraft(e.target.value)}/></label>
-        <button className="button primary" disabled={busy||!draft.trim()}>Enviar</button>
+        <button className="button primary" disabled={busy||!draft.trim()}>{busy&&draft.trim()?'Aguarde…':'Enviar'}</button>
       </form>
     </div>
   </Modal>
@@ -78,6 +82,14 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const pending=useRef(false)
+  const link=new URL(location.href)
+  link.hash='/community?post='+encodeURIComponent(row.source+'/'+row.id)
+  async function share(){
+    try{
+      if(navigator.share)await navigator.share({url:link.href})
+      else {await navigator.clipboard.writeText(link.href);setError('Link copiado.')}
+    }catch(e){if(!(e instanceof DOMException&&e.name==='AbortError'))setError('Não foi possível compartilhar.')}
+  }
   async function refresh(){
     try{setCounts(await service.interactionCounts(row))}
     catch{setError('Não foi possível atualizar os totais.')}
@@ -104,7 +116,7 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
       <span className="avatar" aria-hidden="true">{initials}</span>
       <div className="feed-author-name"><strong>{author.name}</strong><small>{publishedAgo(row.time)}{author.private&&<><LockKeyhole size={13} aria-hidden="true"/> Conta privada</>}</small></div>
       {follow}
-      {remove&&<button className="text-button" onClick={remove}>Excluir</button>}
+      <details className="feed-menu"><summary aria-label="Opções da publicação"><MoreHorizontal/></summary><div><button onClick={()=>void share()}>Compartilhar</button>{remove&&<button onClick={remove}>Excluir</button>}</div></details>
     </div>
     {row.text&&<p className="feed-text">{row.text}</p>}
     {row.activity&&<div className="shared-workout"><Activity aria-hidden="true"/><span>
@@ -114,6 +126,8 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
     <div className="feed-actions">
       <button className="text-button" aria-label={liked?'Remover curtida':'Curtir'} aria-pressed={Boolean(liked)} disabled={busy||liked===undefined} onClick={()=>void toggle()}><Heart size={20} fill={liked?'currentColor':'none'} aria-hidden="true"/> {counts?.likes??'…'} curtidas</button>
       <button className="text-button" aria-label={'Abrir comentários'+(counts?', '+counts.comments:'')} onClick={()=>setShow(true)}><MessageCircle size={20} aria-hidden="true"/> {counts?.comments??'…'} comentários</button>
+      <button className="icon-button feed-share" aria-label="Compartilhar publicação" onClick={()=>void share()}><Share2 size={19}/></button>
+      <SaveButton item={{type:'Post',id:row.source+'/'+row.id}}/>
     </div>
     {error&&<p role="alert">{error} <button className="text-button" onClick={()=>{setError('');void refresh()}}>Atualizar totais</button></p>}
     {show&&<Comments service={service} row={row} authors={authors} close={()=>setShow(false)} refresh={()=>void refresh()}/>}
@@ -126,6 +140,15 @@ export function GeneralFeed({localPosts,renderLocalPost}:{localPosts:Post[],rend
   const [search,setSearch]=useState('')
   const normalize=(value:string)=>value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
   const [selected,setSelected]=useState<Author>()
+  const [params]=useSearchParams()
+  const selectedPost=params.get('post')||''
+  const [linked,setLinked]=useState<(Row&{athlete:string})>()
+  useEffect(()=>{
+    setLinked(undefined)
+    const [source,id,...extra]=selectedPost.split('/')
+    if(!service||!id||extra.length||!feedCollections.includes(source as Row['source']))return
+    return service.watchLinked(source as Row['source'],id,setLinked)
+  },[service,selectedPost])
   const [authors,setAuthors]=useState<Author[]>()
   const [relations,setRelations]=useState<Record<string,string>>({})
   const [groups,setGroups]=useState<Record<string,Row[]>>({})
@@ -197,6 +220,12 @@ export function GeneralFeed({localPosts,renderLocalPost}:{localPosts:Post[],rend
       if(relation==='none')void act(author.id,()=>service!.follow(author.id,author.private===false))
       else if(window.confirm(relation==='accepted'?'Deixar de seguir este atleta?':'Cancelar solicitação?'))void act(author.id,()=>service!.unfollow(author.id))
     }}>{label}</button>
+  }
+  if(selectedPost){
+    const author=authors?.find(a=>a.id===linked?.athlete)
+    return <section className="feed-stream stack"><Link to="/community">Voltar ao feed</Link>
+      {linked&&author&&selectedPost===linked.source+'/'+linked.id?<Publication row={linked} author={author} authors={authors||[]} follow={follow(author)} service={service}/>:<p role="status">Publicação indisponível ou carregando.</p>}
+    </section>
   }
   return <section className="feed-stream stack">
     <h2>Feed geral</h2>
