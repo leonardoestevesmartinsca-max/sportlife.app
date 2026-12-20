@@ -70,7 +70,7 @@ function ClubActivityComments({service,target}:{service:ReturnType<typeof commun
   </button>{open&&<Comments service={service} row={target} authors={[]} close={()=>setOpen(false)} refresh={refresh}/>}</>
 }
 
-export function SharedActivities({club='',mine=false,empty=false}:{club?:string;mine?:boolean;empty?:boolean}){
+export function SharedActivities({club='',mine=false,empty=false,rankingsOnly=false}:{club?:string;mine?:boolean;empty?:boolean;rankingsOnly?:boolean}){
   const {state,community,cloudUid,today}=useSport()
   const [members,setMembers]=useState(new Map<string,number>())
   const [posts,setPosts]=useState<Published[]>([])
@@ -106,8 +106,8 @@ export function SharedActivities({club='',mine=false,empty=false}:{club?:string;
   const period=new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date((community?monthBR:month)+'-01'))
   return <>
     {empty&&loaded&&!rows.length&&<p className="muted">Nenhum treino publicado recentemente.</p>}
-    {club&&<Board title={'Treinos concluídos · '+period} rows={board} unit="Treinos"/>}
-    {[...rows].sort((a,b)=>b.published-a.published).map(p=><article className="panel roomy stack compact" key={p.athlete+p.workoutId}>
+    {club&&rankingsOnly&&<Board title={'Treinos concluídos · '+period} rows={board} unit="Treinos"/>}
+    {!rankingsOnly&&[...rows].sort((a,b)=>b.published-a.published).map(p=><article className="panel roomy stack compact" key={p.athlete+p.workoutId}>
       <div className="caption-icon"><SportIcon sport={p.sport as Sport}/><div><h3>{p.sport}</h3><p>{label(p.athlete)} · {shortDate(new Date(p.completed).toISOString())}</p></div></div>
       <WorkoutFeedMetrics workout={p} route={Boolean(p.trace)}/>
       {p.caption&&<p className="post-copy">{p.caption}</p>}

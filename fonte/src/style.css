@@ -799,3 +799,15 @@ dialog.feed-comments {margin:auto auto 0; max-height:85dvh; width:min(100%,540px
 .feed-comments .modal-inner {max-height:80dvh;overflow:auto}
 .feed-comments form {position:sticky;bottom:0;background:hsl(var(--card));padding-block:8px}
 .feed-comment time {font-size:.8em}
+
+.club-profile{max-width:52rem;margin-inline:auto;min-width:0}
+.club-identity{overflow:hidden;border-radius:1rem;background:#0a0a0a;color:#fff;border:1px solid #444}
+.club-cover{height:clamp(5rem,18vw,10rem);background:#333}
+.club-cover img{width:100%;height:100%;object-fit:cover}
+.club-title{display:flex;align-items:flex-start;gap:1rem;padding:0 1rem}
+.club-title>div{min-width:0}.club-title h1{font-size:clamp(1.3rem,4vw,2rem);overflow-wrap:anywhere;margin:.5rem 0 .15rem}
+.club-title p{margin:.3rem 0}.club-monogram{display:grid;place-items:center;margin-top:-1.1rem;position:relative;border:3px solid #0a0a0a;border-radius:50%;width:4rem;height:4rem;flex:none;background:#C6F432;color:#0a0a0a;font-weight:800;font-size:1.5rem}
+.club-identity>.actions{padding:1rem;flex-wrap:wrap}.club-identity>.actions button:first-child{flex:1}
+.club-sections{display:grid;gap:.35rem}.club-sections>div{display:flex;border-radius:.6rem;background:#202020}.club-sections button{flex:1;min-width:0;min-height:44px;background:transparent;border:1px solid transparent;border-radius:.6rem;color:white;padding:.2rem;font:inherit;font-size:clamp(.72rem,2.8vw,.94rem)}
+.club-sections button[aria-pressed=true]{border-color:#C6F432;color:#C6F432;background:#0a0a0a;font-weight:700}
+.club-gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.3rem}.club-gallery img{width:100%;aspect-ratio:1;object-fit:cover}
