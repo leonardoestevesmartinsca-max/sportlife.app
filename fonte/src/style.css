@@ -811,3 +811,7 @@ dialog.feed-comments {margin:auto auto 0; max-height:85dvh; width:min(100%,540px
 .club-sections{display:grid;gap:.35rem}.club-sections>div{display:flex;border-radius:.6rem;background:#202020}.club-sections button{flex:1;min-width:0;min-height:44px;background:transparent;border:1px solid transparent;border-radius:.6rem;color:white;padding:.2rem;font:inherit;font-size:clamp(.72rem,2.8vw,.94rem)}
 .club-sections button[aria-pressed=true]{border-color:#C6F432;color:#C6F432;background:#0a0a0a;font-weight:700}
 .club-gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.3rem}.club-gallery img{width:100%;aspect-ratio:1;object-fit:cover}
+
+.community-tabs{display:flex;gap:.4rem;overflow-x:auto;margin-bottom:1rem;padding:.25rem}
+.community-tabs button{flex:none;min-height:44px;background:transparent;border:1px solid transparent;border-radius:.5rem;font:inherit;color:inherit;padding:.45rem .75rem}
+.community-tabs button[aria-pressed=true]{border-color:#C6F432;color:#C6F432;background:#0A0A0A}

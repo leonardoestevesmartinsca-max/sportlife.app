@@ -168,9 +168,14 @@ service cloud.firestore {
       allow create: if verified() && key.matches(request.auth.uid+'_[a-zA-Z0-9-]{1,80}') && request.resource.data.athlete==request.auth.uid
         
         && request.resource.data.keys().hasOnly(['athlete','published','caption','image']) && request.resource.data.published==request.time
-        && request.resource.data.caption is string && request.resource.data.caption.size()<=600 && request.resource.data.image is string
+        && request.resource.data.caption is string && request.resource.data.caption.size()<=500 && request.resource.data.image is string
         && (request.resource.data.image!='' || request.resource.data.caption.matches('(?s).*[^\\s].*'))
         && request.resource.data.image.size()<=600000 && (request.resource.data.image=='' || request.resource.data.image.matches('data:image/(webp|png);base64,[A-Za-z0-9+/=]+'));
+      allow update: if verified() && resource.data.athlete == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['caption','updatedAt'])
+        && request.resource.data.updatedAt == request.time && request.resource.data.caption is string
+        && request.resource.data.caption.size() <= 500
+        && (resource.data.image != '' || request.resource.data.caption.matches('(?s).*[^\\s].*'));
       allow delete: if verified() && key.matches(request.auth.uid+'_[a-zA-Z0-9-]{1,80}');
     }
     // Shared records contain only explicitly published summaries. No raw points or profile fields.

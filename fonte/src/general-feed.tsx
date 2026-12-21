@@ -13,6 +13,10 @@ type Author={id:string,name:string,private?:boolean}
 const pageSize=12
 const relativeTime=new Intl.RelativeTimeFormat('pt-BR',{numeric:'auto'})
 
+function pieces(text:string){
+  return text.split(/(https?:\/\/[^\s]+|(?<![\p{L}\p{N}_])#[\p{L}\p{M}\p{N}_]+)/giu)
+}
+
 function publishedAgo(time:number){
   const minutes=Math.max(0,Math.floor((Date.now()-time)/60000))
   if(!minutes)return 'Agora'
@@ -79,6 +83,7 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
   const [counts,setCounts]=useState<{likes:number,comments:number}>()
   const [show,setShow]=useState(false)
   const [photo,setPhoto]=useState(false)
+  const [edit,setEdit]=useState<string>()
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const pending=useRef(false)
@@ -116,9 +121,9 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
       <span className="avatar" aria-hidden="true">{initials}</span>
       <div className="feed-author-name"><strong>{author.name}</strong><small>{publishedAgo(row.time)}{author.private&&<><LockKeyhole size={13} aria-hidden="true"/> Conta privada</>}</small></div>
       {follow}
-      <details className="feed-menu"><summary aria-label="Opções da publicação"><MoreHorizontal/></summary><div><button onClick={()=>void share()}>Compartilhar</button>{remove&&<button onClick={remove}>Excluir</button>}</div></details>
+      <details className="feed-menu"><summary aria-label="Opções da publicação"><MoreHorizontal/></summary><div><button onClick={()=>void share()}>Compartilhar</button>{remove&&!row.activity&&<button onClick={()=>setEdit(row.text)}>Editar texto</button>}{remove&&<button onClick={remove}>Excluir</button>}</div></details>
     </div>
-    {row.text&&<p className="feed-text">{row.text}</p>}
+    {row.text&&<p className="feed-text">{pieces(row.text).map((part,i)=>part.startsWith("#")?<Link key={i} to={"/community?tag="+encodeURIComponent(part)}>{part}</Link>:part)}{row.edited&&<small> · editado</small>}</p>}
     {row.activity&&<div className="shared-workout"><Activity aria-hidden="true"/><span>
       <strong>{row.activity.sport}</strong>
     </span><WorkoutFeedMetrics workout={row.activity} route={Boolean(row.activity.trace)}/>{row.activity.trace&&<svg viewBox="0 0 320 320" width="88" height="88" role="img" aria-label="Traçado do treino"><path d={row.activity.trace} stroke="currentColor" strokeWidth="5" fill="none"/></svg>}</div>}
@@ -131,11 +136,12 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
     </div>
     {error&&<p role="alert">{error} <button className="text-button" onClick={()=>{setError('');void refresh()}}>Atualizar totais</button></p>}
     {show&&<Comments service={service} row={row} authors={authors} close={()=>setShow(false)} refresh={()=>void refresh()}/>}
+    {edit!==undefined&&<Modal title="Editar texto" close={()=>setEdit(undefined)}><form className="stack" onSubmit={async e=>{e.preventDefault();setBusy(true);try{await service.editMessage(row.id,edit.trim());setEdit(undefined)}catch{setError('Não foi possível salvar a edição.')}finally{setBusy(false)}}}><label>Texto<textarea maxLength={500} value={edit} onChange={e=>setEdit(e.target.value)}/></label><button className="button primary" disabled={busy||(!edit.trim()&&!row.image)}>Salvar</button></form></Modal>}
     {photo&&<Modal title="Foto da publicação" close={()=>setPhoto(false)}><img className="feed-full-photo" alt="Foto da publicação" src={row.image}/></Modal>}
   </article>
 }
 
-export function GeneralFeed({localPosts,renderLocalPost}:{localPosts:Post[],renderLocalPost:(post:Post)=>ReactNode}){
+export function GeneralFeed({mine=false,localPosts,renderLocalPost}:{mine?:boolean,localPosts:Post[],renderLocalPost:(post:Post)=>ReactNode}){
   const {community:service,cloudUid:uid,message,change}=useSport()
   const [search,setSearch]=useState('')
   const normalize=(value:string)=>value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
@@ -173,7 +179,7 @@ export function GeneralFeed({localPosts,renderLocalPost}:{localPosts:Post[],rend
   },[authors,service,uid,retry])
   useEffect(()=>{
     if(!service||!authors)return
-    const allowed=authors.filter(a=>a.id===uid||!a.private||relations[a.id]==='accepted')
+    const allowed=authors.filter(a=>a.id===uid||(!mine&&(!a.private||relations[a.id]==='accepted')))
     const stops=allowed.flatMap(author=>feedCollections.map(source=>{
       const key=source+'/'+author.id
       const put=(rows:Row[])=>setGroups(old=>({...old,[key]:rows}))
@@ -183,8 +189,8 @@ export function GeneralFeed({localPosts,renderLocalPost}:{localPosts:Post[],rend
       })
     }))
     return ()=>stops.forEach(stop=>stop())
-  },[authors,service,relations,uid,size,retry])
-  const visible=authors?.filter(a=>a.id===uid||!a.private||relations[a.id]==='accepted')||[]
+  },[authors,service,relations,uid,size,retry,mine])
+  const visible=authors?.filter(a=>a.id===uid||(!mine&&(!a.private||relations[a.id]==='accepted')))||[]
   const keys=visible.flatMap(author=>feedCollections.map(source=>source+'/'+author.id))
   const remote=visible.flatMap(author=>feedCollections.flatMap(source=>(groups[source+'/'+author.id]||[]).map(row=>({
     key:source+'/'+row.id,time:row.time,content:{row,author}
@@ -193,7 +199,8 @@ export function GeneralFeed({localPosts,renderLocalPost}:{localPosts:Post[],rend
   const local=localPosts.filter(post=>!post.workoutId||!activities.has(post.workoutId)).map(post=>({
     key:'local/'+post.id,time:Date.parse(post.date)||0,content:{post}
   }))
-  const rows=[...remote,...local].sort((a,b)=>b.time-a.time||b.key.localeCompare(a.key))
+  const tag=params.get('tag')?.toLocaleLowerCase()
+  const rows=[...remote,...local].filter(({content})=>!tag||pieces(('post' in content?content.post.text:content.row.text)||'').some(p=>p.toLocaleLowerCase()===tag)).sort((a,b)=>b.time-a.time||b.key.localeCompare(a.key))
   const loading=!authors||keys.some(key=>!(key in groups))
   const more=rows.length>size||keys.some(key=>groups[key]?.length===size)
   useEffect(()=>{
@@ -228,7 +235,8 @@ export function GeneralFeed({localPosts,renderLocalPost}:{localPosts:Post[],rend
     </section>
   }
   return <section className="feed-stream stack">
-    <h2>Feed geral</h2>
+    <h2>{mine?'Minhas publicações':'Feed geral'}</h2>
+    {tag&&<p>Filtro: {tag} · <Link to="/community">Limpar filtro</Link></p>}
     {error&&<p role="alert">{error} <button className="text-button" onClick={()=>{setError('');setRetry(n=>n+1)}}>Tentar novamente</button></p>}
     {!rows.length&&loading&&!error&&<div className="feed-placeholder" role="status" aria-label="Carregando publicações"/>}
     {!rows.length&&!loading&&<p>Nenhuma publicação disponível. <button className="text-button" onClick={()=>setRetry(n=>n+1)}>Atualizar</button></p>}

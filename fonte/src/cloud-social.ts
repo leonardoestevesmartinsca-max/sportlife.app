@@ -8,7 +8,7 @@ const clubs='sportlife_clubs'
 const feed='sportlife_feed'
 export const feedCollections = ['sportlife_messages', 'sportlife_feed'] as const
 export type FeedCollection = typeof feedCollections[number]
-export type FeedEntry = {id:string, source:FeedCollection, text:string, image:string, time:number,
+export type FeedEntry = {id:string, source:FeedCollection, text:string, edited?:boolean, image:string, time:number,
   activity?: Pick<Published,'workoutId'|'sport'|'seconds'|'distance'|'trace'>}
 export type CommentTarget = Pick<FeedEntry,'source'|'id'> | {source:'club';id:string;club:string}
 export function community(db:Firestore,uid:string) {
@@ -34,7 +34,7 @@ export function community(db:Firestore,uid:string) {
       let fallback:(()=>void)|undefined
       const read=(snapshot:import('@firebase/firestore').QuerySnapshot)=>{
         if(snapshot.metadata.fromCache)return cb([])
-        cb(snapshot.docs.map(d=>({id:d.id,source,text:d.get('caption'),image:d.get('image')||'',time:d.get('published')?.toMillis()||0,activity:source===feed?d.data() as FeedEntry['activity']:undefined}))
+        cb(snapshot.docs.map(d=>({id:d.id,source,edited:!!d.get('updatedAt'),text:d.get('caption'),image:d.get('image')||'',time:d.get('published')?.toMillis()||0,activity:source===feed?d.data() as FeedEntry['activity']:undefined}))
           .sort((a,b)=>b.time-a.time||b.id.localeCompare(a.id)).slice(0,size))
       }
       const stop=onSnapshot(query(byAuthor,orderBy('published','desc'),orderBy(documentId(),'desc'),limit(size)),options,read,error=>{
@@ -46,7 +46,7 @@ export function community(db:Firestore,uid:string) {
     watchLinked(source:FeedCollection,id:string,update:(row:(FeedEntry&{athlete:string})|undefined)=>void){
       return onSnapshot(doc(db,source,id),{includeMetadataChanges:true},snap=>{
         if(!snap.exists()||snap.metadata.fromCache){update(undefined);return}
-        update({id,source,athlete:snap.get('athlete'),time:snap.get('published')?.toMillis()||0,text:snap.get('caption'),image:snap.get('image')||'',
+        update({id,source,edited:!!snap.get('updatedAt'),athlete:snap.get('athlete'),time:snap.get('published')?.toMillis()||0,text:snap.get('caption'),image:snap.get('image')||'',
           activity:source===feed?snap.data() as FeedEntry['activity']:undefined})
       },()=>update(undefined))
     },
@@ -85,6 +85,7 @@ export function community(db:Firestore,uid:string) {
     async commentCount(target:CommentTarget) {
       return (await getCountFromServer(commentsRef(target))).data().count
     },
+    editMessage(id:string,caption:string){return updateDoc(doc(db,'sportlife_messages',id),{caption,updatedAt:serverTimestamp()})},
     deleteMessage(id:string){return deleteDoc(doc(db,'sportlife_messages',id))},
     configureClub(id:string,description:string,closed:boolean){return updateDoc(clubRef(id),{description,closed})},
     watchClubs(update:(rows:SharedClub[])=>void,fail:Failure) {

@@ -21,6 +21,9 @@ try{
  const comment='sportlife_messages/owner_post/comments/first'
  const service=community(viewer,'viewer')
  const message={source:'sportlife_messages',id:'owner_post'}
+ await community(owner,'owner').editMessage(message.id,'a'.repeat(500))
+ await assert.rejects(community(owner,'owner').editMessage(message.id,'a'.repeat(501)),{code:'permission-denied'})
+ await assert.rejects(service.editMessage(message.id,'Outro autor'),{code:'permission-denied'})
  const operation=crypto.randomUUID()
  await Promise.all([service.comment(message,'Parabéns!',operation),service.comment(message,'Parabéns!',operation)])
  assert.equal((await community(owner,'owner').comments(message)).rows[0].id,operation)

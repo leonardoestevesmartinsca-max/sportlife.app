@@ -11,11 +11,11 @@ function EventAnswer({event}:{event:ClubEvent}){
 }
 export function ClubEvents({id}:{id:string}){
   const {community}=useSport()
-  const [general,setGeneral]=useState(false)
+  const [general,setGeneral]=useState(!id)
   const [events,setEvents]=useState<ClubEvent[]>()
   const [error,setError]=useState(false)
   useEffect(()=>{setEvents(undefined);setError(false);return community?.watchEvents(general?'':id,setEvents,()=>setError(true))},[community,id,general])
-  return <section className="panel roomy stack"><h2>Eventos</h2><div className="actions">{['Do clube','Gerais'].map((name,i)=><button key={name} className="button secondary" aria-pressed={general===Boolean(i)} onClick={()=>setGeneral(Boolean(i))}>{name}</button>)}</div>
+  return <section className="panel roomy stack"><h2>Eventos</h2>{id&&<div className="actions">{['Do clube','Gerais'].map((name,i)=><button key={name} className="button secondary" aria-pressed={general===Boolean(i)} onClick={()=>setGeneral(Boolean(i))}>{name}</button>)}</div>}
     {error?<p role="alert">Não foi possível carregar os eventos.</p>:!events?<p>Carregando…</p>:!events.length?<p>Nenhum evento agendado.</p>:events.map(e=><div key={e.id}><strong>{e.title}</strong><p>{e.day.split('-').reverse().join('/')} · {e.time} · {e.place}</p>{!general&&<EventAnswer event={e}/>}</div>)}</section>
 }
 

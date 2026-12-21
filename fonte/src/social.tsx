@@ -1,12 +1,13 @@
 import {ClubEvents,ClubMembers} from './club-events-panel'
 import {WorkoutFeedMetrics} from './workout-feed-metrics'
 import {GeneralFeed} from './general-feed'
-import {Settings} from 'lucide-react'
+import {NotificationsPage} from './athlete'
+import {Bell,Settings} from 'lucide-react'
 import {ClubsRanking,JoinClub,SharedActivities,useClubs} from './sharing'
 import { compressedPhoto, photoAccept } from './image-upload'
 import { useEffect,useRef,useState, type FormEvent } from 'react'
 import { CalendarDays, Flag, Heart, ImagePlus, LockKeyhole, MapPin, MessageCircle, Plus, Search, Shield, Trash2, Trophy, UsersRound } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams,useSearchParams } from 'react-router-dom'
 import { sports } from './domain.mjs'
 import { km, shortDate, uid, workoutDay, type Club, type ClubEvent, type Post, type Sport } from './model'
 import { useSport } from './store'
@@ -80,25 +81,31 @@ function Composer({club, close, inline=false}: {club?: string; inline?:boolean; 
     } catch (issue) {setError(issue instanceof Error ? issue.message : 'Não foi possível processar a imagem.')}
     finally {setBusy(false)}
   }
-  const content=<>{community&&<p>{club?'Esta publicação ficará na sua conta.':state.settings.private?'Somente seguidores aprovados poderão ver.':'Esta publicação aparecerá no feed geral.'} Para compartilhar um treino, abra o <Link to="/history">histórico</Link> e escolha Publicar.</p>}<form className="stack" onChange={e=>{const values=new FormData(e.currentTarget);setValid(Boolean(String(values.get("text")||"").trim()||(values.get("image") as File)?.size))}} onSubmit={submit}><label>Mensagem<textarea name="text" rows={4} maxLength={600} placeholder={club?"Compartilhe algo com o clube…":"O que está treinando hoje?"}/></label><label><span><ImagePlus size={16}/> Foto (opcional)</span><input type="file" name="image" accept={photoAccept}/></label>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions">{!inline&&<button className="button secondary" type="button" onClick={close}>Cancelar</button>}<button className="button primary" disabled={busy||!valid}>{busy ? 'Processando…' : 'Publicar'}</button></div></form></>
+  const content=<>{community&&<p>{club?'Esta publicação ficará na sua conta.':state.settings.private?'Somente seguidores aprovados poderão ver.':'Esta publicação aparecerá no feed geral.'} Para compartilhar um treino, abra o <Link to="/history">histórico</Link> e escolha Publicar.</p>}<form className="stack" onChange={e=>{const values=new FormData(e.currentTarget);setValid(Boolean(String(values.get("text")||"").trim()||(values.get("image") as File)?.size))}} onSubmit={submit}><label>Mensagem<textarea name="text" rows={4} maxLength={500} placeholder={club?"Compartilhe algo com o clube…":"O que está treinando hoje?"}/></label><label><span><ImagePlus size={16}/> Foto (opcional)</span><input type="file" name="image" accept={photoAccept}/></label>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions">{!inline&&<button className="button secondary" type="button" onClick={close}>Cancelar</button>}<button className="button primary" disabled={busy||!valid}>{busy ? 'Processando…' : 'Publicar'}</button></div></form></>
   return inline?content:<Modal title="Nova publicação" close={close}>{content}</Modal>
 }
 
 export function CommunityPage() {
-  const {state,community} = useSport()
-  const [tab, setTab] = useState('Geral')
-  const [compose, setCompose] = useState(false)
-  const [limit, setLimit] = useState(10)
-  const emptyTitle = tab === 'Seguindo' ? 'Nenhuma publicação de quem você segue'
-    : tab === 'Meu perfil' ? 'Você ainda não publicou' : 'Nenhuma publicação'
-  const emptyDetail = tab === 'Seguindo' ? 'Siga atletas para ver o que eles publicam.' : 'Use Nova publicação para compartilhar um treino.'
-  const rows = state.posts.filter(p => !p.club && (!community || !p.publicMessage) && !state.blocked.includes(p.author) && (tab === 'Geral' || (tab === 'Meu perfil' ? p.mine : state.following.includes(p.author)))).sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
-  return <><Heading title="Comunidade" subtitle="Publicações dos atletas" action={<button className="button primary" onClick={() => setCompose(true)}><Plus size={18}/>Nova publicação</button>}/>
-    <div className="detail-grid social-grid"><div className="stack">{community
-      ? <GeneralFeed localPosts={rows} renderLocalPost={post=><PostCard post={post}/>} />
-      : <><PillTabs items={['Geral','Seguindo','Meu perfil']} value={tab} set={v => {setTab(v); setLimit(10)}} label="Filtro de publicações"/>{rows.length ? rows.slice(0,limit).map(post => <PostCard post={post} key={post.id}/>) : <Empty icon={MessageCircle} title={emptyTitle} detail={emptyDetail}/>}{rows.length > limit && <button className="button secondary" onClick={() => setLimit(l => l+10)}>Ver mais</button>}</>}</div>
-    <div className="stack"><section className="panel roomy"><div className="caption-icon"><span className="icon-tile amber"><Trophy size={21}/></span><div><h2>Desafios globais</h2><p>Treine com uma meta em comum</p></div></div><Link className="button secondary" to="/challenges">Ver desafios</Link></section><section className="panel roomy"><div className="caption-icon"><span className="icon-tile violet"><UsersRound size={21}/></span><div><h2>Clubes SportLife</h2><p>Encontre um grupo para treinar</p></div></div><Link className="button secondary" to="/clubs">Explorar clubes</Link></section></div></div>{compose && <Composer close={() => setCompose(false)}/>}
-  </>
+  const {state,community,cloudUid}=useSport()
+  const [params,setParams]=useSearchParams()
+  const tabs=['Feed','Meu perfil','Explorar','Desafios','Eventos','Alertas']
+  const requested=params.get('aba')||'Feed'
+  const tab=tabs.includes(requested)?requested:'Feed'
+  const [eventClub,setEventClub]=useState('')
+  const [query,setQuery]=useState('')
+  const [draft,setDraft]=useState(0)
+  const {clubs}=useClubs()
+  const unread=state.notices.filter(n=>!n.read).length
+  const posts=state.posts.filter(p=>!p.club&&(!community||!p.publicMessage)&&!state.blocked.includes(p.author)&&(tab!=='Meu perfil'||p.mine))
+  const choose=(name:string)=>setParams(name==='Feed'?{}:{aba:name})
+  return <><Heading title="Comunidade" action={<button className="button secondary" aria-label={unread+' alertas não lidos'} onClick={()=>choose('Alertas')}><Bell size={19}/>{unread}</button>}/>
+  <nav className="community-tabs" aria-label="Seções da Comunidade">{tabs.map(t=><button key={t} aria-pressed={t===tab} onClick={()=>choose(t)}>{t}</button>)}</nav>
+  {(tab==='Feed'||tab==='Meu perfil')&&<div className="stack">{tab==='Feed'&&!params.has('post')&&<section className="panel roomy"><Composer inline key={draft} close={()=>setDraft(v=>v+1)}/></section>}
+    {community?<GeneralFeed key={(cloudUid||'')+tab} mine={tab==='Meu perfil'} localPosts={posts} renderLocalPost={post=><PostCard post={post}/>}/>:posts.length?posts.map(p=><PostCard key={p.id} post={p}/>):<p>Nenhuma publicação.</p>}</div>}
+  {tab==='Explorar'&&<section className="panel roomy stack"><label>Buscar clubes<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Nome, cidade ou modalidade"/></label>{clubs.filter(c=>[c.name,c.city,c.sport].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(c=><Link key={c.id} to={'/clubs/'+c.id}>{c.name} · {c.city}</Link>)}<Link to="/clubs">Abrir diretório de clubes</Link><Link to="/community">Pesquisar atletas no feed</Link></section>}
+  {tab==='Desafios'&&<ChallengesPage/>}
+  {tab==='Eventos'&&<div className="stack">{community?<><label>Agenda<Select value={eventClub} onChange={e=>setEventClub(e.target.value)}><option value="">Eventos gerais</option>{clubs.filter(c=>c.mine||c.joined).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</Select></label><ClubEvents key={eventClub} id={eventClub}/></>:state.events.map(e=><p key={e.id}>{e.title} · {shortDate(e.day)}</p>)}</div>}
+  {tab==='Alertas'&&<NotificationsPage/>}</>
 }
 
 function memberCount(total:number) {
