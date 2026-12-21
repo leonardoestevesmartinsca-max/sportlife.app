@@ -67,7 +67,7 @@ export function Comments({service,row,authors,close,refresh}:{service:Service,ro
     <div className="stack">
       {!page&&!error&&<p role="status">Carregando comentários…</p>}
       {page?.rows.length===0&&<p>Nenhum comentário.</p>}
-      {page?.rows.map(row=><div className="feed-comment" key={row.id}><strong>{row.author===cloudUid?'Você':authors.find(a=>a.id===row.author)?.name||'Atleta '+row.author.slice(0,6).toUpperCase()}</strong> <time dateTime={new Date(row.time).toISOString()}>{publishedAgo(row.time)}</time><p>{row.text}</p></div>)}
+      {page?.rows.map(row=><div className="feed-comment" key={row.id}><strong>{row.author===cloudUid?'Você':authors.find(a=>a.id===row.author)?.name||'Atleta'}</strong> <time dateTime={new Date(row.time).toISOString()}>{row.time?publishedAgo(row.time):'Data indisponível'}</time><p>{row.text}</p></div>)}
       {page?.next&&<button className="button secondary" disabled={busy} onClick={()=>void run(()=>load(true),'Não foi possível carregar mais comentários.')}>Carregar mais comentários</button>}
       {error&&<div role="alert">{error} <button className="text-button" disabled={busy} onClick={()=>void run(()=>load(),'Não foi possível carregar os comentários.')}>Atualizar lista</button></div>}
       <form className="stack" onSubmit={submit}>
@@ -199,8 +199,9 @@ export function GeneralFeed({mine=false,localPosts,renderLocalPost}:{mine?:boole
   const local=localPosts.filter(post=>!post.workoutId||!activities.has(post.workoutId)).map(post=>({
     key:'local/'+post.id,time:Date.parse(post.date)||0,content:{post}
   }))
+  const athlete=params.get('athlete')
   const tag=params.get('tag')?.toLocaleLowerCase()
-  const rows=[...remote,...local].filter(({content})=>!tag||pieces(('post' in content?content.post.text:content.row.text)||'').some(p=>p.toLocaleLowerCase()===tag)).sort((a,b)=>b.time-a.time||b.key.localeCompare(a.key))
+  const rows=[...remote,...local].filter(({content})=>!athlete||('author' in content&&content.author.id===athlete)).filter(({content})=>!tag||pieces(('post' in content?content.post.text:content.row.text)||'').some(p=>p.toLocaleLowerCase()===tag)).sort((a,b)=>b.time-a.time||b.key.localeCompare(a.key))
   const loading=!authors||keys.some(key=>!(key in groups))
   const more=rows.length>size||keys.some(key=>groups[key]?.length===size)
   useEffect(()=>{
@@ -236,6 +237,7 @@ export function GeneralFeed({mine=false,localPosts,renderLocalPost}:{mine?:boole
   }
   return <section className="feed-stream stack">
     <h2>{mine?'Minhas publicações':'Feed geral'}</h2>
+    {athlete&&<p>{authors?.find(a=>a.id===athlete)?.name||'Atleta'} · <Link to="/community">Voltar ao feed</Link></p>}
     {tag&&<p>Filtro: {tag} · <Link to="/community">Limpar filtro</Link></p>}
     {error&&<p role="alert">{error} <button className="text-button" onClick={()=>{setError('');setRetry(n=>n+1)}}>Tentar novamente</button></p>}
     {!rows.length&&loading&&!error&&<div className="feed-placeholder" role="status" aria-label="Carregando publicações"/>}

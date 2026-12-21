@@ -815,3 +815,5 @@ dialog.feed-comments {margin:auto auto 0; max-height:85dvh; width:min(100%,540px
 .community-tabs{display:flex;gap:.4rem;overflow-x:auto;margin-bottom:1rem;padding:.25rem}
 .community-tabs button{flex:none;min-height:44px;background:transparent;border:1px solid transparent;border-radius:.5rem;font:inherit;color:inherit;padding:.45rem .75rem}
 .community-tabs button[aria-pressed=true]{border-color:#C6F432;color:#C6F432;background:#0A0A0A}
+
+.club-card{position:relative}.club-card-link::after{content:"";position:absolute;inset:0;border-radius:inherit}.club-card-link:focus-visible::after{outline:2px solid #C6F432;outline-offset:2px}.club-card button{position:relative;z-index:1}

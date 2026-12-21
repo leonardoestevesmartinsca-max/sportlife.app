@@ -74,7 +74,7 @@ service cloud.firestore {
       return /databases/$(database)/documents/sportlife_clubs/$(id)/members/$(who);
     }
     function inClub(id) {
-      return verified() && exists(memberPath(id,request.auth.uid));
+      return verified() && !get(clubPath(id)).data.get('deleted',false) && exists(memberPath(id,request.auth.uid));
     }
     function clubOwner(id) {
       return verified() && get(clubPath(id)).data.owner == request.auth.uid;
@@ -233,12 +233,23 @@ service cloud.firestore {
       }
       allow read: if verified();
       allow create: if verified() && newClub();
-      allow update: if verified() && (exactCount() || (resource.data.owner==request.auth.uid &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['description','closed']) &&
-          request.resource.data.description is string && request.resource.data.description.size()>0 &&
-          request.resource.data.description.size()<=280 && request.resource.data.closed is bool));
+      allow update: if verified() && !resource.data.get('deleted',false) && (exactCount() || (resource.data.owner == request.auth.uid && (
+        request.resource.data == {'deleted':true}
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner']) && request.resource.data.owner != request.auth.uid && exists(memberPath(id,request.resource.data.owner)) && !getAfter(memberPath(id,request.auth.uid)).data.get('admin',false))
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','description','closed','image'])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['image']) || request.resource.data.image=='')
+          && request.resource.data.name is string && request.resource.data.name.size()>0 && request.resource.data.name.size()<=70
+          && request.resource.data.description is string && request.resource.data.description.size()>0
+          && request.resource.data.description.size()<=280 && request.resource.data.closed is bool))));
+      match /brand/cover {
+        allow read: if verified() && (inClub(id) || get(clubPath(id)).data.closed==false);
+        allow create, update: if clubOwner(id) && request.resource.data.keys().hasOnly(['type','content'])
+          && request.resource.data.type=='image/webp' && request.resource.data.content is bytes
+          && request.resource.data.content.size()>0 && request.resource.data.content.size()<=256000;
+        allow delete: if clubOwner(id);
+      }
       match /requests/{who} {
-        allow get: if verified() && (request.auth.uid == who || managesMembers());
+        allow get: if verified() && !get(clubPath(id)).data.get('deleted',false) && (request.auth.uid == who || managesMembers());
         allow list: if managesMembers();
         allow create, update: if verified() && request.auth.uid == who && !inClub(id)
           && get(clubPath(id)).data.closed == true
@@ -258,11 +269,11 @@ service cloud.firestore {
                 && exists(/databases/$(database)/documents/sportlife_clubs/$(id)/requests/$(who))
                 && !existsAfter(/databases/$(database)/documents/sportlife_clubs/$(id)/requests/$(who)))));
         }
-        allow get: if verified() && (who == request.auth.uid || inClub(id));
+        allow get: if verified() && !get(clubPath(id)).data.get('deleted',false) && (who == request.auth.uid || inClub(id));
         allow list: if inClub(id);
         allow create: if verified() && request.resource.data.keys().hasOnly(['since'])
           && request.resource.data.since == request.time && admission();
-        allow update: if clubOwner(id) && who!=request.auth.uid
+        allow update: if (clubOwner(id) && who==request.auth.uid && getAfter(clubPath(id)).data.owner!=request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admin']) && request.resource.data.admin==false) || clubOwner(id) && who!=request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admin','changedBy','changedAt'])
           && request.resource.data.admin is bool && request.resource.data.changedBy==request.auth.uid && request.resource.data.changedAt==request.time;
         allow delete: if verified() && who == request.auth.uid && !clubOwner(id) && changesCount(-1);

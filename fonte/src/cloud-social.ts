@@ -1,4 +1,4 @@
-import {documentId,getCountFromServer,getDocsFromServer,startAfter,type QueryDocumentSnapshot,type FirestoreError,updateDoc,writeBatch,deleteDoc,collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
+import {Bytes,documentId,getCountFromServer,getDocsFromServer,startAfter,type QueryDocumentSnapshot,type FirestoreError,updateDoc,writeBatch,deleteDoc,collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
 import type {Club,ClubEvent,Workout,Post} from './model'
 import type {Published} from './rankings'
 
@@ -63,11 +63,15 @@ export function community(db:Firestore,uid:string) {
       const [likes,comments]=await Promise.all(['likes','comments'].map(kind=>getCountFromServer(collection(db,source,id,kind))))
       return {likes:likes.data().count,comments:comments.data().count}
     },
-    async comments(target:CommentTarget,cursor?:QueryDocumentSnapshot) {
+    async comments(target:CommentTarget,cursor?:{after?:QueryDocumentSnapshot;legacy:boolean}):Promise<{rows:{id:string,author:string,text:string,time:number}[],next?:{after?:QueryDocumentSnapshot;legacy:boolean}}> {
       const ref=commentsRef(target)
-      const page=await getDocsFromServer(query(ref,orderBy('created','desc'),orderBy(documentId(),'desc'),...(cursor?[startAfter(cursor)]:[]),limit(20)))
-      return {rows:page.docs.map(d=>({id:d.id,author:String(d.get('author')),text:String(d.get('text')),time:d.get('created')?.toMillis()||0})),
-        next:page.size===20?page.docs.at(-1):undefined}
+      const legacy=cursor?.legacy===true
+      const page=await getDocsFromServer(query(ref,...(legacy?[]:[orderBy('created','desc')]),orderBy(documentId(),'desc'),...(cursor?.after?[startAfter(cursor.after)]:[]),limit(20)))
+      const rows=page.docs.filter(d=>!legacy||d.get('created')===undefined).map(d=>({id:d.id,author:String(d.get('author')||''),text:String(d.get('text')||''),time:d.get('created')?.toMillis?.()||0}))
+      // Legacy documents without created are omitted by a Firestore orderBy on that field.
+      const next=page.size===20?{after:page.docs.at(-1),legacy}:!legacy&&page.size===0&&!cursor?undefined:!legacy?{legacy:true}:undefined
+      if(!legacy&&!cursor&&page.empty)return this.comments(target,{legacy:true})
+      return {rows,next}
     },
     async comment(target:CommentTarget,text:string,operation=crypto.randomUUID()) {
       const ref=doc(commentsRef(target),operation)
@@ -87,7 +91,17 @@ export function community(db:Firestore,uid:string) {
     },
     editMessage(id:string,caption:string){return updateDoc(doc(db,'sportlife_messages',id),{caption,updatedAt:serverTimestamp()})},
     deleteMessage(id:string){return deleteDoc(doc(db,'sportlife_messages',id))},
-    configureClub(id:string,description:string,closed:boolean){return updateDoc(clubRef(id),{description,closed})},
+    configureClub(id:string,name:string,description:string,closed:boolean,banner?:Uint8Array|null){
+      const batch=writeBatch(db)
+      batch.update(clubRef(id),{name,description,closed,...(banner!==undefined?{image:''}:{})})
+      const ref=doc(clubRef(id),'brand','cover')
+      if(banner)batch.set(ref,{content:Bytes.fromUint8Array(banner),type:'image/webp'})
+      if(banner===null)batch.delete(ref)
+      return batch.commit()
+    },
+    watchCover(id:string,cb:(url:string)=>void){return onSnapshot(doc(clubRef(id),'brand','cover'),s=>cb(s.exists()?'data:image/webp;base64,'+s.get('content').toBase64():''),()=>cb(''))},
+    transferClub(id:string,owner:string){const batch=writeBatch(db);batch.update(member(id),{admin:false});batch.update(clubRef(id),{owner});return batch.commit()},
+    retireClub(id:string){return setDoc(clubRef(id),{deleted:true})},
     watchClubs(update:(rows:SharedClub[])=>void,fail:Failure) {
       const listeners=new Map<string,()=>void>()
       const joined=new Set<string>()
@@ -95,7 +109,7 @@ export function community(db:Firestore,uid:string) {
       const emit=()=>update(rows.map(row=>({...row,joined:row.mine||joined.has(row.id)})))
       const off=onSnapshot(collection(db,clubs),{includeMetadataChanges:true},snapshot=>{
         if(snapshot.metadata.hasPendingWrites)return
-        rows=snapshot.docs.map(d=>({...d.data(),id:d.id,mine:d.data().owner===uid}) as SharedClub)
+        rows=snapshot.docs.filter(d=>!d.get('deleted')).map(d=>({...d.data(),id:d.id,mine:d.data().owner===uid}) as SharedClub)
         for(const [id,stop] of listeners) if(!rows.some(c=>c.id===id)){stop();listeners.delete(id);joined.delete(id)}
         for(const c of rows) if(!listeners.has(c.id)&&!c.mine) listeners.set(c.id,onSnapshot(member(c.id),{includeMetadataChanges:true},d=>{
           if(d.metadata.hasPendingWrites)return

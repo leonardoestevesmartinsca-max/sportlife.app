@@ -217,6 +217,11 @@
       "collectionGroup": "entries",
       "fieldPath": "content",
       "indexes": []
+    },
+    {
+      "collectionGroup": "brand",
+      "fieldPath": "content",
+      "indexes": []
     }
   ]
 }

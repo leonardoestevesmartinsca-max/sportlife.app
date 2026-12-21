@@ -476,7 +476,7 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
         : previewError || (permission !== 'granted' ? 'Use o botão de localização para centralizar o mapa.' : undefined),
       header: <>
         <button className="recorder-back" type="button" onClick={()=>window.history.state?.idx>0?navigate(-1):navigate(accountId?'/account':'/')}>Voltar</button>
-        <div className="gps-workout-title"><SportIcon sport={sport} size={20}/><h1 id="gps-setup-title">Gravar atividade<small>{sport}{isManual ? ' · Sem trajeto' : ''}</small></h1></div>
+        <h1 className="sr-only" id="gps-setup-title">Gravar atividade</h1>
         {canRecordRoute && gpsSupported && permission !== 'denied' && !locatingPreview && (permission !== 'granted' || previewError) &&
           <button className="icon-button" type="button" aria-label="Centralizar na minha localização"
             onClick={locatePreview}><Crosshair size={20} aria-hidden="true"/></button>}
@@ -484,7 +484,7 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
     }}/>
     <footer className="gps-dock light-panel">
       <div className="gps-actions gps-setup-actions" role="group" aria-label="Preparação da atividade">
-        <button type="button" className="button secondary" aria-haspopup="dialog" disabled={requesting} onClick={() => setShowExercise(true)}>Selecionar Exercício</button>
+        <button type="button" className="button secondary" aria-haspopup="dialog" disabled={requesting} onClick={() => setShowExercise(true)}><SportIcon sport={sport}/>{sport}</button>
         <button type="button" className="button primary" aria-busy={requesting} disabled={requesting || (!isManual && locatingPreview && permission !== 'granted')} onClick={() => isManual ? start('manual') : withGps(position => start('gps', position))}>{requesting?'Localizando…':'Gravar atividade'}</button>
       </div>
     </footer>
@@ -495,7 +495,7 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
         <div className="sport-grid" role="group" aria-label={label}>
           {sports.filter(item => sportSupportsGps(item) === withGps).map(item => <button type="button" key={item}
             className={'sport-choice'+(item === sport ? ' selected' : '')} aria-pressed={item === sport}
-            disabled={requesting} onClick={() => setSport(item)}><SportIcon sport={item}/><strong>{item}</strong></button>)}
+            disabled={requesting} onClick={() => {setSport(item);setShowExercise(false)}}><SportIcon sport={item}/><strong>{item}</strong></button>)}
         </div>
       </section>)}
       {isManual && <p className="muted">{tracksDistance ? 'Sem GPS. Você pode informar a distância no histórico.' : 'Esta modalidade registra o tempo ativo.'}</p>}
@@ -507,7 +507,7 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
         ? <p className="muted gps-note">A estimativa de calorias usa o peso do seu perfil.</p>
         : <p className="muted gps-note">Para estimar calorias, <Link className="text-button" to={accountId ? '/onboarding' : '/settings'}>informe seu peso no perfil</Link>.</p>)}
       <p className="muted">O GPS funciona sem internet. Ao bloquear a tela ou trocar de app, o sistema pode suspender a localização.</p></div>}
-        <button type="button" className="button primary" onClick={() => setShowExercise(false)}>Confirmar</button>
+        
       </div>
     </Modal>}
   </section>

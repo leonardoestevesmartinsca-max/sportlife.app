@@ -1,0 +1,7 @@
+# Operação dos clubes no plano Spark
+
+Publique o arquivo firestore.rules integral na aba Regras do Cloud Firestore. Em Índices, adicione a isenção de índice de campo único para o grupo de coleções brand, campo content, com indexação desativada. O manifesto firestore.indexes.json também contém os índices anteriores. As capas antigas continuam visíveis até a substituição.
+
+Excluir pelo aplicativo substitui o documento principal por um marcador de exclusão. O clube sai da listagem e as regras bloqueiam o conteúdo. O marcador impede reutilizar o mesmo identificador. A exclusão física das subcoleções é uma tarefa administrativa separada. No console do Firestore, confira o projeto e o ID, verifique que o documento contém apenas deleted igual a true, remova as subcoleções e seus descendentes e confira que nenhuma permanece. Preserve o marcador. Se o procedimento for interrompido, retome a partir das subcoleções restantes. Não exclua treinos privados dos membros.
+
+A classificação considera treinos concluídos publicados no clube no mês atual em America/Sao_Paulo, a partir da adesão do membro, com empates na mesma posição. Não concede prêmios. A descoberta de publicações usa amostras limitadas de perfis públicos para controlar leituras. A capa é recortada no navegador e armazenada como bytes em documento próprio. As regras verificam proprietário, campos e tamanho. O processamento no cliente não constitui moderação do conteúdo.

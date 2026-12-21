@@ -84,10 +84,10 @@ describe('gravação por GPS', () => {
     localStorage.setItem('sportlife-demo-v2',JSON.stringify({settings:{audio,vibration}}))
     permission.state='granted'
     await openRecorder()
-    tap('Selecionar Exercício')
+    tap('Corrida')
     expect(container.textContent).not.toMatch(/Áudio|Vibração/)
     tap('Caminhada')
-    tap('Confirmar')
+    expect(container.querySelector('.sport-choice')).toBeNull()
     tap('Gravar atividade')
     const watch=geolocation.watchPosition.mock.calls[0][0]
     act(()=>{
@@ -174,9 +174,10 @@ describe('gravação por GPS', () => {
     }))
     expect(container.textContent).toContain('Localização bloqueada')
     expect(geolocation.watchPosition).not.toHaveBeenCalled()
-    tap('Selecionar Exercício')
+    tap('Corrida')
     expect(container.querySelector('.workout-mode')).toBeNull()
-    tap('Confirmar')
+    tap('Caminhada')
+    expect(container.querySelector('.sport-choice')).toBeNull()
     tap('Gravar atividade')
     expect(container.querySelector('.recording')).not.toBeNull()
     expect(geolocation.getCurrentPosition).toHaveBeenCalledTimes(1)
@@ -185,7 +186,7 @@ describe('gravação por GPS', () => {
 
   it('exibe ícones exclusivos e grava Musculação pelo tempo ativo', async () => {
     await openRecorder()
-    tap('Selecionar Exercício')
+    tap('Corrida')
     const choices = [...container.querySelectorAll('.sport-choice')]
     expect(choices).toHaveLength(sports.length)
     const icons = choices.map(choice=>choice.querySelector('.modality-icon svg')!)
@@ -196,8 +197,8 @@ describe('gravação por GPS', () => {
       .map(button=>button.textContent)).toContain('Trilha')
 
     tap('Musculação')
-    expect(container.querySelector('.sport-choice[aria-pressed=true]')?.textContent).toBe('Musculação')
-    tap('Confirmar')
+    expect(container.querySelector('.gps-setup-actions button')?.textContent).toBe('Musculação')
+    expect(container.querySelector('.sport-choice')).toBeNull()
     tap('Gravar atividade')
     expect(container.textContent).toContain('Tempo ativo')
     expect(container.querySelector('.live-metrics')).toBeNull()

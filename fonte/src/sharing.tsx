@@ -28,7 +28,7 @@ export function useClubs(){
 function Board({rows,title,unit}:{rows:{id:string;rank:number;name:string;score:number}[];title:string;unit:string}){
   return <section className="panel roomy"><h2>{title}</h2>
     {rows.length?<table className="ranking"><thead><tr><th>Pos.</th><th>{unit==='Atletas'?'Clube':'Atleta'}</th><th>{unit}</th></tr></thead>
-    <tbody>{rows.map(r=><tr key={r.id}><td>{r.rank}º</td><td>{unit==='Atletas'?<Link to={'/clubs/'+r.id}>{r.name}</Link>:r.name}</td><td>{r.score}</td></tr>)}</tbody></table>
+    <tbody>{rows.map(r=><tr key={r.id}><td>{r.rank}º</td><td>{unit==='Atletas'?<Link to={'/clubs/'+r.id}>{r.name}</Link>:<><span className="avatar" aria-hidden="true">{r.name.charAt(0)}</span> {r.name}</>}</td><td>{r.score}</td></tr>)}</tbody></table>
     :<p className="muted">{noRows}</p>}</section>
 }
 
@@ -37,7 +37,9 @@ export function ClubsRanking({clubs}:{clubs:Club[]}){
 }
 
 export function JoinClub({club}:{club:Club}){
-  const {community,message,cloudUid}=useSport()
+  const {community,message}=useSport()
+  const [names,setNames]=useState<Record<string,string>>({})
+  useEffect(()=>club.mine&&club.closed?community?.watchAuthors(rows=>setNames(Object.fromEntries(rows.map(a=>[a.id,a.name]))),()=>setNames({})):undefined,[community,club.mine,club.closed])
   const [busy,setBusy]=useState(false)
   const [requests,setRequests]=useState<string[]>([])
   const [error,setError]=useState('')
@@ -54,9 +56,9 @@ export function JoinClub({club}:{club:Club}){
     }catch{setError(problem)}finally{setBusy(false)}
   }
   return <>{club.mine?<><span className="badge">Criador</span>
-    {requests.map(user=><span key={user} className="actions"><button key={user} className="button secondary" disabled={busy} onClick={()=>handle(user)}>Aceitar {alias(user)}</button><button className="button secondary" disabled={busy} onClick={async()=>{setBusy(true);try{await community?.refuse(club.id,user)}catch{setError(problem)}finally{setBusy(false)}}}>Recusar {alias(user)}</button></span>)}</>
+    {requests.map(user=><span key={user} className="actions"><button key={user} className="button secondary" disabled={busy} onClick={()=>handle(user)}>Aceitar {names[user]||'Atleta'}</button><button className="button secondary" disabled={busy} onClick={async()=>{setBusy(true);try{await community?.refuse(club.id,user)}catch{setError(problem)}finally{setBusy(false)}}}>Recusar {names[user]||'Atleta'}</button></span>)}</>
     :<button disabled={busy} className="button primary" onClick={()=>handle()}>{club.joined?'Sair do clube':club.closed?'Solicitar entrada':'Participar do clube'}</button>}
-    {club.closed&&!club.joined&&cloudUid&&<small>Seu identificador é {alias(cloudUid)}.</small>}
+
     {error&&<p role="alert">{error}</p>}</>
 }
 
@@ -95,7 +97,9 @@ export function SharedActivities({club='',mine=false,empty=false,rankingsOnly=fa
     const stop=club?community.watchMembers(club,setMembers,fail):undefined
     return ()=>{off();stopMonthly?.();stop?.()}
   },[community,club,monthBR])
-  const label=(uid:string)=>uid===cloudUid?'Você':alias(uid)
+  const [names,setNames]=useState<Record<string,string>>({})
+  useEffect(()=>community?.watchAuthors(rows=>setNames(Object.fromEntries(rows.map(a=>[a.id,a.name]))),()=>setNames({})),[community])
+  const label=(uid:string)=>names[uid]?.trim()||(uid===cloudUid?state.settings.name:'Atleta')
   const rows=club?posts.filter(p=>members.has(p.athlete)&&p.published>=members.get(p.athlete)!):mine?posts.filter(p=>p.athlete===cloudUid):posts
   const local:Published[]=state.posts.flatMap(p=>{
     const w=p.mine&&p.club===club?state.workouts.find(x=>x.id===p.workoutId):undefined
@@ -106,7 +110,7 @@ export function SharedActivities({club='',mine=false,empty=false,rankingsOnly=fa
   const period=new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date((community?monthBR:month)+'-01'))
   return <>
     {empty&&loaded&&!rows.length&&<p className="muted">Nenhum treino publicado recentemente.</p>}
-    {club&&rankingsOnly&&<Board title={'Treinos concluídos · '+period} rows={board} unit="Treinos"/>}
+    {club&&rankingsOnly&&<Board title={'Treinos concluídos · '+period+' (Brasília)'} rows={board} unit="Treinos"/>}
     {!rankingsOnly&&[...rows].sort((a,b)=>b.published-a.published).map(p=><article className="panel roomy stack compact" key={p.athlete+p.workoutId}>
       <div className="caption-icon"><SportIcon sport={p.sport as Sport}/><div><h3>{p.sport}</h3><p>{label(p.athlete)} · {shortDate(new Date(p.completed).toISOString())}</p></div></div>
       <WorkoutFeedMetrics workout={p} route={Boolean(p.trace)}/>
