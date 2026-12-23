@@ -57,9 +57,8 @@ export function community(db:Firestore,uid:string) {
       const ref=doc(db,source,id,'likes',uid)
       return liked?setDoc(ref,{created:serverTimestamp()}):deleteDoc(ref)
     },
-    async interactionCounts({source,id}:Pick<FeedEntry,'source'|'id'>) {
-      const [likes,comments]=await Promise.all(['likes','comments'].map(kind=>getCountFromServer(collection(db,source,id,kind))))
-      return {likes:likes.data().count,comments:comments.data().count}
+    async likeCount({source,id}:Pick<FeedEntry,'source'|'id'>) {
+      return (await getCountFromServer(collection(db,source,id,'likes'))).data().count
     },
     async comments(target:CommentTarget,cursor?:{after?:QueryDocumentSnapshot;legacy:boolean}):Promise<{rows:{id:string,author:string,text:string,time:number}[],next?:{after?:QueryDocumentSnapshot;legacy:boolean}}> {
       const ref=commentsRef(target)

@@ -141,12 +141,6 @@ service cloud.firestore {
         allow delete: if verified() && (request.auth.uid==author || request.auth.uid==viewer);
       }
     }
-    function validFeedComment() {
-      let d=request.resource.data;
-      return d.keys().hasOnly(['author','text','created']) && d.author==request.auth.uid
-        && d.created==request.time && d.text is string && d.text.size()<=350
-        && d.text.matches('(?s).*[^\\s].*');
-    }
     match /{feedCollection}/{key} {
       function canInteract() {
         let path=/databases/$(database)/documents/$(feedCollection)/$(key);
@@ -159,7 +153,7 @@ service cloud.firestore {
       }
       match /comments/{comment} {
         allow read: if canInteract();
-        allow create: if canInteract() && validFeedComment();
+        allow create: if false;
         allow delete: if canInteract() && request.auth.uid==resource.data.author;
       }
     }
@@ -300,7 +294,7 @@ service cloud.firestore {
             return inClub(id) && exists(parent) && unblocked(get(parent).data.athlete,request.auth.uid);
           }
           allow read: if canCommentOnActivity();
-          allow create: if canCommentOnActivity() && validFeedComment();
+          allow create: if false;
           allow delete: if canCommentOnActivity() && resource.data.author==request.auth.uid;
         }
         allow read: if inClub(id);

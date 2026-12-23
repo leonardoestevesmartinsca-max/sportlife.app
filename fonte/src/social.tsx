@@ -8,7 +8,7 @@ import {Bell,Settings} from 'lucide-react'
 import {ClubsRanking,JoinClub,SharedActivities,useClubs} from './sharing'
 import { compressedPhoto, photoAccept } from './image-upload'
 import { useEffect,useRef,useState, type FormEvent } from 'react'
-import { CalendarDays, Flag, Heart, ImagePlus, LockKeyhole, MapPin, MessageCircle, Plus, Search, Shield, Trash2, Trophy, UsersRound } from 'lucide-react'
+import { CalendarDays, Flag, Heart, ImagePlus, LockKeyhole, MapPin, Plus, Search, Shield, Trash2, Trophy, UsersRound } from 'lucide-react'
 import { Link, useNavigate, useParams,useSearchParams } from 'react-router-dom'
 import { sports } from './domain.mjs'
 import { km, shortDate, uid, workoutDay, type Club, type ClubEvent, type Post, type Sport } from './model'
@@ -17,36 +17,14 @@ import { dataOf, Empty, Heading, Modal, PillTabs, SaveButton, Select, SportIcon 
 import { RoutePlot } from './workout'
 
 function PostCard({post}: {post: Post}) {
-  const {state, change, confirmChange, message} = useSport()
-  const [show, setShow] = useState(false)
+  const {state, change, message} = useSport()
   const [menu, setMenu] = useState(false)
   const [report, setReport] = useState(false)
-  const [edit, setEdit] = useState('')
-  const [sending,setSending]=useState(false)
-  const [commentError,setCommentError]=useState('')
-  const pendingComment=useRef(false)
   const w = post.workoutId ? state.workouts.find(w => w.id === post.workoutId) : undefined
   const name = post.mine ? state.settings.name : post.author
   const authorLink = post.mine ? '/profile' : `/profile/${encodeURIComponent(post.author)}`
   function update(fn: (old: Post) => Post) {
     change(s => ({...s, posts: s.posts.map(p => p.id === post.id ? fn(p) : p)}))
-  }
-  async function comment(e: FormEvent<HTMLFormElement>) {
-    const form=e.currentTarget
-    const text=String(dataOf(e).get('text')||'').trim()
-    if(!text||pendingComment.current)return
-    const id=uid()
-    pendingComment.current=true
-    setSending(true)
-    setCommentError('')
-    try{
-      await confirmChange(s=>({...s,posts:s.posts.map(p=>p.id!==post.id?p:{
-        ...p,comments:edit?p.comments.map(c=>c.id===edit?{...c,text}:c):[...p.comments,{id,text,author:s.settings.name,mine:true}]
-      })}))
-      form.reset()
-      setEdit('')
-    }catch{setCommentError('Não foi possível salvar o comentário. Tente novamente.')}
-    finally{pendingComment.current=false;setSending(false)}
   }
   return <article className="panel post-card">
     <div className="panel-heading"><div className="caption-icon"><Link to={authorLink} className={`avatar ${post.color ?? ''}`} aria-label={`Perfil de ${name}`}>{post.initials}</Link><div><Link to={authorLink} className="post-author">{name}</Link><p>{shortDate(post.date)}{post.mine && state.settings.private ? ' · Perfil privado' : ''}</p></div></div><div className="post-tools"><SaveButton item={{type:'Post',id:post.id}}/><button type="button" className="icon-button more-button" aria-label="Opções da publicação" aria-expanded={menu} onClick={() => setMenu(!menu)}>···</button></div></div>
@@ -55,10 +33,7 @@ function PostCard({post}: {post: Post}) {
     {w && <div className="shared-workout"><SportIcon sport={w.sport}/><strong>{w.sport}</strong><WorkoutFeedMetrics workout={w} route={post.share==='map'&&w.points.length>1}/></div>}
     {w && post.share === 'map' && w.points.length > 1 && <RoutePlot points={w.points}/>}
     {post.image && <img loading="lazy" decoding="async" className="post-image" src={post.image} alt="Foto da publicação"/>}
-    <div className="post-interactions"><button className={'text-button' + (post.liked ? ' liked' : '')} aria-label={post.liked ? 'Descurtir' : 'Curtir'} aria-pressed={Boolean(post.liked)} onClick={() => update(p => ({...p, liked: !p.liked, likes: p.likes + (p.liked ? -1 : 1)}))}><Heart size={18} fill={post.liked ? 'currentColor' : 'none'}/>{post.likes}</button><button className="text-button" aria-expanded={show} onClick={() => setShow(!show)}><MessageCircle size={18}/>{post.comments.length} {post.comments.length === 1 ? 'comentário' : 'comentários'}</button></div>
-    {show && <div className="comments">{post.comments.map(c => <div className="comment" key={c.id}><div><strong>{c.author}</strong><p>{c.text}</p></div>{c.mine && <div className="actions"><button className="text-button" onClick={() => setEdit(c.id)}>Editar</button><button className="icon-button" aria-label="Excluir comentário" title="Excluir comentário" onClick={() => update(p => ({...p,comments:p.comments.filter(i => i.id !== c.id)}))}><Trash2 size={15}/></button></div>}</div>)}
-      {commentError&&<p role="alert">{commentError}</p>}<form key={edit} className="inline-form" onSubmit={comment}><label>{edit ? 'Edite seu comentário' : 'Seu comentário'}<input name="text" readOnly={sending} required maxLength={350} defaultValue={post.comments.find(c => c.id === edit)?.text}/></label><button className="button secondary" disabled={sending}>{sending?'Salvando…':edit?'Salvar':'Enviar'}</button>{edit && <button type="button" className="text-button" onClick={() => setEdit('')}>Cancelar</button>}</form>
-    </div>}
+    <div className="post-interactions"><button className={'text-button' + (post.liked ? ' liked' : '')} aria-label={post.liked ? 'Descurtir' : 'Curtir'} aria-pressed={Boolean(post.liked)} onClick={() => update(p => ({...p, liked: !p.liked, likes: p.likes + (p.liked ? -1 : 1)}))}><Heart size={18} fill={post.liked ? 'currentColor' : 'none'}/>{post.likes}</button></div>
     {report && <Modal title="Denunciar publicação" close={() => setReport(false)}><form className="stack" onSubmit={e => {const reason = String(dataOf(e).get('reason')); const id = uid(); change(s => ({...s, reports: [...s.reports, {id, target: post.id, reason}]})); setReport(false); message('Denúncia salva nesta conta.')}}><label>Motivo<Select name="reason"><option>Conteúdo impróprio</option><option>Assédio</option><option>Spam</option><option>Outro</option></Select></label><div className="actions"><button className="button secondary" type="button" onClick={() => setReport(false)}>Cancelar</button><button className="button primary">Registrar denúncia</button></div></form></Modal>}
   </article>
 }

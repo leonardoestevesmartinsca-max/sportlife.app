@@ -1,11 +1,11 @@
-import {useEffect,useRef,useState,type ReactNode,type FormEvent} from 'react'
-import {Activity,Share2,MoreHorizontal,Heart,LockKeyhole,MessageCircle} from 'lucide-react'
+import {useEffect,useRef,useState,type ReactNode} from 'react'
+import {Activity,MoreHorizontal,Heart,LockKeyhole} from 'lucide-react'
 import {useSport} from './store'
 import {type Post} from './model'
 import {WorkoutFeedMetrics} from './workout-feed-metrics'
 import {useSearchParams,Link} from 'react-router-dom'
 import {SaveButton,Modal} from './ui'
-import {feedCollections,type community,type FeedEntry,type CommentTarget} from './cloud-social'
+import {feedCollections,type community,type FeedEntry} from './cloud-social'
 
 type Service=ReturnType<typeof community>
 type Row=FeedEntry
@@ -41,84 +41,22 @@ function publishedAgo(time:number){
   return relativeTime.format(-Math.floor(minutes/1440),'day')
 }
 
-export function Comments({service,row,authors,close,refresh}:{service:Service,row:CommentTarget,authors:Author[],close:()=>void,refresh:()=>void}){
-  const {cloudUid}=useSport()
-  const [page,setPage]=useState<Awaited<ReturnType<Service['comments']>>>()
-  const [draft,setDraft]=useState('')
-  const [error,setError]=useState('')
-  const [busy,setBusy]=useState(false)
-  const locked=useRef(false)
-  const attempt=useRef<{text:string,id:ReturnType<typeof crypto.randomUUID>}|undefined>(undefined)
-  async function load(more=false){
-    const result=await service.comments(row,more?page?.next:undefined)
-    setPage(more?{...result,rows:[...(page?.rows||[]),...result.rows]}:result)
-  }
-  async function run(action:()=>Promise<void>,failure:string){
-    if(locked.current)return
-    locked.current=true
-    setBusy(true)
-    setError('')
-    try{await action()}catch(issue){
-      setError(issue instanceof Error && 'code' in issue && issue.code==='permission-denied'
-        ? 'O Firestore recusou o acesso. Confira as permissões desta publicação e tente novamente.'
-        : failure)
-    }
-    finally{locked.current=false;setBusy(false)}
-  }
-  useEffect(()=>{void run(()=>load(),'Não foi possível carregar os comentários.')},[row.id,row.source,service])
-  function submit(event:FormEvent<HTMLFormElement>){
-    event.preventDefault()
-    const text=draft.trim()
-    if(!text)return
-    void run(async()=>{
-      if(attempt.current?.text!==text)attempt.current={id:crypto.randomUUID(),text}
-      const saved=await service.comment(row,text,attempt.current.id)
-      attempt.current=undefined
-      setPage(current=>({rows:[saved,...(current?.rows.filter(item=>item.id!==saved.id)||[])],next:current?.next}))
-      setDraft('')
-      refresh()
-    },'Não foi possível enviar. Tentar novamente.')
-  }
-  return <Modal title="Comentários" close={close} className="feed-comments">
-    <div className="stack">
-      {!page&&!error&&<p role="status">Carregando comentários…</p>}
-      {page?.rows.length===0&&<p>Nenhum comentário.</p>}
-      {page?.rows.map(row=><div className="feed-comment" key={row.id}><strong>{row.author===cloudUid?'Você':authors.find(a=>a.id===row.author)?.name||'Atleta'}</strong> <time dateTime={new Date(row.time).toISOString()}>{row.time?publishedAgo(row.time):'Data indisponível'}</time><p>{row.text}</p></div>)}
-      {page?.next&&<button className="button secondary" disabled={busy} onClick={()=>void run(()=>load(true),'Não foi possível carregar mais comentários.')}>Carregar mais comentários</button>}
-      {error&&<div role="alert">{error} <button className="text-button" disabled={busy} onClick={()=>void run(()=>load(),'Não foi possível carregar os comentários.')}>Atualizar lista</button></div>}
-      <form className="stack" onSubmit={submit}>
-        <label>Escreva um comentário<textarea rows={2} maxLength={350} value={draft} disabled={busy} onChange={e=>setDraft(e.target.value)}/></label>
-        <button className="button primary" disabled={busy||!draft.trim()}>{busy&&draft.trim()?'Aguarde…':'Enviar'}</button>
-      </form>
-    </div>
-  </Modal>
-}
-
-function Publication({row,author,authors,follow,service,remove,block}:{row:Row,author:Author,authors:Author[],follow:React.ReactNode,service:Service,remove?:()=>void,block?:()=>void}){
+function Publication({row,author,follow,service,remove,block}:{row:Row,author:Author,follow:React.ReactNode,service:Service,remove?:()=>void,block?:()=>void}){
   const card=useRef<HTMLElement>(null)
   const [visible,setVisible]=useState(false)
   const [confirmed,setConfirmed]=useState<Row>()
   const [checked,setChecked]=useState(false)
   const [expanded,setExpanded]=useState(false)
   const [liked,setLiked]=useState<boolean>()
-  const [counts,setCounts]=useState<{likes:number,comments:number}>()
-  const [show,setShow]=useState(false)
+  const [likeCount,setLikeCount]=useState<number>()
   const [photo,setPhoto]=useState(false)
   const [edit,setEdit]=useState<string>()
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const pending=useRef(false)
-  const link=new URL(location.href)
-  link.hash='/community?post='+encodeURIComponent(row.source+'/'+row.id)
-  async function share(){
-    try{
-      if(navigator.share)await navigator.share({url:link.href})
-      else {await navigator.clipboard.writeText(link.href);setError('Link copiado.')}
-    }catch(e){if(!(e instanceof DOMException&&e.name==='AbortError'))setError('Não foi possível compartilhar.')}
-  }
   async function refresh(){
-    try{setCounts(await service.interactionCounts(row))}
-    catch{setError('Não foi possível atualizar os totais.')}
+    try{setLikeCount(await service.likeCount(row))}
+    catch{setError('Não foi possível atualizar as curtidas.')}
   }
   useEffect(()=>{
     if(!card.current||typeof IntersectionObserver==='undefined'){setVisible(true);return}
@@ -152,7 +90,7 @@ function Publication({row,author,authors,follow,service,remove,block}:{row:Row,a
       <span className="avatar" aria-hidden="true">{initials}</span>
       <div className="feed-author-name"><Link to={"/community?athlete="+encodeURIComponent(author.id)}><strong>{author.name}</strong></Link><small>{publishedAgo(row.time)}{author.private&&<><LockKeyhole size={13} aria-hidden="true"/> Conta privada</>}{!author.private&&" · Público"}</small></div>
       {follow}
-      <details className="feed-menu"><summary aria-label="Opções da publicação"><MoreHorizontal/></summary><div><button onClick={()=>void share()}>Compartilhar</button>{remove&&!row.activity&&<button onClick={()=>setEdit(row.text)}>Editar texto</button>}{remove&&<button onClick={remove}>Excluir</button>}{block&&<button onClick={block}>Bloquear atleta</button>}</div></details>
+      <details className="feed-menu"><summary aria-label="Opções da publicação"><MoreHorizontal/></summary><div>{remove&&!row.activity&&<button onClick={()=>setEdit(row.text)}>Editar texto</button>}{remove&&<button onClick={remove}>Excluir</button>}{block&&<button onClick={block}>Bloquear atleta</button>}</div></details>
     </div>
     {row.text&&<p className="feed-text">{pieces(!expanded&&row.text.length>240?row.text.slice(0,240)+"…":row.text).map((part,i)=>part.startsWith("#")?<Link key={i} to={"/community?tag="+encodeURIComponent(part)}>{part}</Link>:/^https?:\/\//i.test(part)?<a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a>:part)}{row.text.length>240&&<button className="text-button" onClick={()=>setExpanded(!expanded)}>{expanded?"Ver menos":"Ver mais"}</button>}{row.edited&&<small> · editado</small>}</p>}
     {row.activity&&<div className="shared-workout"><Activity aria-hidden="true"/><span>
@@ -160,13 +98,10 @@ function Publication({row,author,authors,follow,service,remove,block}:{row:Row,a
     </span><WorkoutFeedMetrics workout={row.activity} route={Boolean(row.activity.trace)}/>{row.activity.trace&&<svg viewBox="0 0 320 320" width="88" height="88" role="img" aria-label="Traçado do treino"><path d={row.activity.trace} stroke="currentColor" strokeWidth="5" fill="none"/></svg>}</div>}
     {row.image&&<button className="feed-photo" onClick={()=>setPhoto(true)} aria-label="Ver foto da publicação"><img alt="Foto da publicação" loading="lazy" decoding="async" src={row.image}/></button>}
     <div className="feed-actions">
-      <button className="text-button" aria-label={liked?'Remover curtida':'Curtir'} aria-pressed={Boolean(liked)} disabled={busy||liked===undefined} onClick={()=>void toggle()}><Heart size={20} fill={liked?'currentColor':'none'} aria-hidden="true"/> {counts?counts.likes+' curtidas':liked?'Curtido':'Curtir'}</button>
-      <button className="text-button" aria-label={'Abrir comentários'+(counts?', '+counts.comments:'')} onClick={()=>{setShow(true);void refresh()}}><MessageCircle size={20} aria-hidden="true"/> {counts?counts.comments+' comentários':'Comentar'}</button>
-      <button className="icon-button feed-share" aria-label="Compartilhar publicação" onClick={()=>void share()}><Share2 size={19}/></button>
+      <button className="text-button" aria-label={liked?'Remover curtida':'Curtir'} aria-pressed={Boolean(liked)} disabled={busy||liked===undefined} onClick={()=>void toggle()}><Heart size={20} fill={liked?'currentColor':'none'} aria-hidden="true"/> {likeCount!==undefined?likeCount+' curtidas':liked?'Curtido':'Curtir'}</button>
       <SaveButton item={{type:'Post',id:row.source+'/'+row.id}}/>
     </div>
-    {error&&<p role="alert">{error} <button className="text-button" onClick={()=>{setError('');void refresh()}}>Atualizar totais</button></p>}
-    {show&&<Comments service={service} row={row} authors={authors} close={()=>setShow(false)} refresh={()=>void refresh()}/>}
+    {error&&<p role="alert">{error} <button className="text-button" onClick={()=>{setError('');void refresh()}}>Atualizar curtidas</button></p>}
     {edit!==undefined&&<Modal title="Editar texto" close={()=>setEdit(undefined)}><form className="stack" onSubmit={async e=>{e.preventDefault();setBusy(true);try{await service.editMessage(row.id,edit.trim());setEdit(undefined)}catch{setError('Não foi possível salvar a edição.')}finally{setBusy(false)}}}><label>Texto<textarea maxLength={500} value={edit} onChange={e=>setEdit(e.target.value)}/></label><button className="button primary" disabled={busy||(!edit.trim()&&!row.image)}>Salvar</button></form></Modal>}
     {photo&&<Modal title="Foto da publicação" close={()=>setPhoto(false)}><img className="feed-full-photo" alt="Foto da publicação" src={row.image}/></Modal>}
   </>}</article>
@@ -286,7 +221,7 @@ export function GeneralFeed({revision=0,mine=false,localPosts,renderLocalPost}:{
   if(selectedPost){
     const author=authors?.find(a=>a.id===linked?.athlete)
     return <section className="feed-stream stack"><Link to="/community">Voltar ao feed</Link>
-      {linked&&author&&!blocked.includes(author.id)&&selectedPost===linked.source+'/'+linked.id?<Publication row={linked} author={author} authors={authors||[]} follow={follow(author)} service={service} remove={ownAction(linked,author)} block={author.id===uid?undefined:()=>block(author)}/>:<p role="status">Publicação indisponível ou carregando.</p>}
+      {linked&&author&&!blocked.includes(author.id)&&selectedPost===linked.source+'/'+linked.id?<Publication row={linked} author={author} follow={follow(author)} service={service} remove={ownAction(linked,author)} block={author.id===uid?undefined:()=>block(author)}/>:<p role="status">Publicação indisponível ou carregando.</p>}
     </section>
   }
   return <section className="feed-stream stack">
@@ -301,7 +236,7 @@ export function GeneralFeed({revision=0,mine=false,localPosts,renderLocalPost}:{
     {rows.map(({key,content})=>{
       if('post' in content)return <div key={key}>{renderLocalPost(content.post)}</div>
       const {row,author}=content
-      return <Publication key={key} row={row} author={author} authors={authors||[]} follow={follow(author)} service={service} remove={ownAction(row,author)} block={author.id===uid?undefined:()=>block(author)}/>
+      return <Publication key={key} row={row} author={author} follow={follow(author)} service={service} remove={ownAction(row,author)} block={author.id===uid?undefined:()=>block(author)}/>
     })}
     {more&&<div><button className="button secondary" disabled={loading} onClick={()=>{if(!mutex.current)void fetchPage(streams,false,generation.current)}}>{loading?'Carregando…':'Carregar mais'}</button></div>}
     <details><summary>Atletas e seguidores</summary><label>Pesquisar atleta<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Nome ou identificador"/></label>

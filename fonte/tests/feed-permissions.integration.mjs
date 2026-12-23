@@ -32,14 +32,16 @@ try{
  await community(owner,'owner').editMessage(message.id,'a'.repeat(500))
  await assert.rejects(community(owner,'owner').editMessage(message.id,'a'.repeat(501)),{code:'permission-denied'})
  await assert.rejects(service.editMessage(message.id,'Outro autor'),{code:'permission-denied'})
- const operation=crypto.randomUUID()
- await Promise.all([service.comment(message,'Parabéns!',operation),service.comment(message,'Parabéns!',operation)])
- assert.equal((await community(owner,'owner').comments(message)).rows[0].id,operation)
+ await assert.rejects(service.comment(message,'Parabéns!'),{code:'permission-denied'})
+ await assert.rejects(ownerService.comment(message,'Obrigado!'),{code:'permission-denied'})
+ const oldComment={author:{stringValue:'viewer'},text:{stringValue:'Parabéns!'},created:{timestampValue:'2026-01-01T00:00:00Z'}}
+ await seed(comment,oldComment)
  assert.equal((await service.comments(message)).rows[0].text,'Parabéns!')
- assert.equal((await service.interactionCounts(message)).comments,1)
+ assert.equal(await service.likeCount(message),0)
  await seed('sportlife_feed/owner_training',{athlete:{stringValue:'owner'}})
  const activity={source:'sportlife_feed',id:'owner_training'}
- await service.comment(activity,'Bom treino!')
+ await assert.rejects(service.comment(activity,'Bom treino!'),{code:'permission-denied'})
+ await seed('sportlife_feed/owner_training/comments/first',{...oldComment,text:{stringValue:'Bom treino!'}})
  assert.equal((await service.comments(activity)).rows[0].text,'Bom treino!')
  assert.equal((await getDocsFromServer(query(collection(viewer,'sportlife_feed'),where('athlete','==','owner')))).size,1)
  await assert.rejects(setDoc(doc(viewer,comment+'2'),{author:'viewer',text:'  ',created:serverTimestamp()}),{code:'permission-denied'})
@@ -64,9 +66,9 @@ try{
  const clubActivity={source:'club',club:'club',id:'owner_training'}
  await seed('sportlife_clubs/club/activities/owner_training',{athlete:{stringValue:'owner'}})
  await seed('sportlife_clubs/club/members/viewer',{since:{timestampValue:'2026-01-01T00:00:00Z'}})
- const saved=await service.comment(clubActivity,'Bom treino, equipe!')
- assert.equal(saved.text,'Bom treino, equipe!')
- assert.equal((await service.comments(clubActivity)).rows[0].id,saved.id)
+ await assert.rejects(service.comment(clubActivity,'Bom treino, equipe!'),{code:'permission-denied'})
+ await seed('sportlife_clubs/club/activities/owner_training/comments/first',oldComment)
+ assert.equal((await service.comments(clubActivity)).rows[0].id,'first')
  assert.equal(await service.commentCount(clubActivity),1)
  await assert.rejects(community(other,'other').comment(clubActivity,'Sem vínculo'),{code:'permission-denied'})
  await assert.rejects(community(other,'other').comments(clubActivity),{code:'permission-denied'})
@@ -102,5 +104,5 @@ try{
    for(const row of page.rows){assert.ok(!unique.has(row.id));unique.add(row.id)}
  }
  assert.equal(unique.size,14)
- console.log('OK comentários em postagens, atividades e clubes, com privacidade e bloqueios')
+ console.log('OK novas gravações de comentários negadas e dados antigos preservados')
 }finally{await Promise.all([owner,viewer,other].map(terminate))}
