@@ -15,7 +15,7 @@ import { CommunityPage, ClubsPage, ClubDetail, ChallengesPage } from './social'
 import { MealPlansPage, RecipesPage, ShoppingPage, StretchingPage, SavedPage, TrainingPage } from './routine'
 import { Empty } from './ui'
 import { SchedulePage } from './schedule-page'
-import { PremiumAccessProvider, PremiumPage, usePremiumAccess } from './premium'
+import { PremiumAccessProvider, PremiumPage, pagesOpenTesting, usePremiumAccess } from './premium'
 import { ScheduleProvider } from './schedule-store'
 import { AccountPage, AccountWorkoutDetail, AccountWorkoutRecorder, StaffPanelPage } from './account'
 import { AccountDeletionPage } from './account-deletion'
@@ -151,7 +151,7 @@ function Layout() {
       <div className="navigation-chrome">
         <header className="topbar">
           <div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Abrir menu" aria-expanded={mobile} aria-controls="mobile-drawer" aria-haspopup="dialog" onClick={openMenu}><Menu size={22}/></button><div className="mobile-brand"><Brand compact/></div><div className="breadcrumb"><LayoutGrid size={17} aria-hidden="true"/><span>Painel</span><b aria-hidden="true">/</b><strong>{title}</strong></div></div>
-          <div className="topbar-actions"><Link className="button secondary top-record" to="/workout"><Plus size={17}/>Gravar</Link>{!pages && <span className="demo-label" title="Os dados desta demonstração ficam neste navegador">Demonstração</span>}<Link className="icon-button notification-button" to="/notifications" title="Notificações" aria-label={unread ? `Notificações, ${unread} {unread === 1 ? 'não lida' : 'não lidas'}` : 'Notificações'}><Bell size={21}/>{unread > 0 && <span className="notification-dot"/>}</Link><span className="top-divider"/><Link className="user-link" to="/profile"><ProfileAvatar initials={initials}/><span className="user-text"><strong>{state.settings.name}</strong><small>{premium?'Plano Premium':'Plano Gratuito'}</small></span><ChevronDown size={14} aria-hidden="true"/></Link></div>
+          <div className="topbar-actions"><Link className="button secondary top-record" to="/workout"><Plus size={17}/>Gravar</Link>{!pages && <span className="demo-label" title="Os dados desta demonstração ficam neste navegador">Demonstração</span>}<Link className="icon-button notification-button" to="/notifications" title="Notificações" aria-label={unread ? `Notificações, ${unread} {unread === 1 ? 'não lida' : 'não lidas'}` : 'Notificações'}><Bell size={21}/>{unread > 0 && <span className="notification-dot"/>}</Link><span className="top-divider"/><Link className="user-link" to="/profile"><ProfileAvatar initials={initials}/><span className="user-text"><strong>{state.settings.name}</strong><small>{pagesOpenTesting?'Acesso de teste':premium?'Plano Premium':'Plano Gratuito'}</small></span><ChevronDown size={14} aria-hidden="true"/></Link></div>
         </header>
         <MobileTabs/>
       </div>
@@ -166,7 +166,7 @@ const pages = import.meta.env.MODE === 'github-pages'
 export function App() {
   useMobileKeyboard()
   const Router = location.protocol === 'file:' || import.meta.env.MODE === 'github-pages' ? HashRouter : BrowserRouter
-  const content = <ScheduleProvider><PremiumAccessProvider><Routes>
+  const content = <ScheduleProvider><PremiumAccessProvider openTesting={pagesOpenTesting}><Routes>
     <Route element={<Layout/>}>
       <Route index element={<Dashboard/>}/>
       <Route path="workout" element={<WorkoutPage/>}/>

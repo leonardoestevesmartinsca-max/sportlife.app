@@ -33,13 +33,17 @@ export type TrainingCatalog = {plans:TrainingPlan[]}
 type Access = 'loading' | 'guest' | 'free' | 'premium' | 'unavailable'
 const AccessContext = createContext<Access>('guest')
 
-export function PremiumAccessProvider({children}:{children:ReactNode}) {
+// Temporary release policy for the verified Firebase session on GitHub Pages.
+export const pagesOpenTesting = import.meta.env.MODE==='github-pages'
+
+
+export function PremiumAccessProvider({children,openTesting=false}:{children:ReactNode;openTesting?:boolean}) {
   const {pathname}=useLocation()
   const [access,setAccess]=useState<Access>(location.protocol==='file:'?'unavailable':'loading')
 
   useEffect(()=>{
 
-    if (location.protocol==='file:') return
+    if (openTesting || location.protocol==='file:') return
     let request:AbortController|undefined
     function check() {
       request?.abort()
@@ -66,9 +70,9 @@ export function PremiumAccessProvider({children}:{children:ReactNode}) {
       window.removeEventListener('online',check)
       window.clearInterval(interval)
     }
-  },[pathname])
+  },[pathname,openTesting])
 
-  return <AccessContext.Provider value={access}>{children}</AccessContext.Provider>
+  return <AccessContext.Provider value={openTesting?'premium':access}>{children}</AccessContext.Provider>
 }
 
 export const usePremiumAccess = () => useContext(AccessContext)
@@ -104,9 +108,11 @@ export function usePremiumCatalog<K extends keyof Catalog>(kind:K,enabled:boolea
       return
     }
     const controller=new AbortController()
-    const result=import.meta.env.MODE==='github-pages'
-      ? import('./firebase-premium').then(api=>api.catalog(kind))
-      : accountRequest<Catalog[K]>('premium/'+kind,'GET',undefined,controller.signal)
+    const result=pagesOpenTesting
+      ? import('./testing-catalog').then(api=>api.catalog[kind])
+      : import.meta.env.MODE==='github-pages'
+        ? import('./firebase-premium').then(api=>api.catalog(kind))
+        : accountRequest<Catalog[K]>('premium/'+kind,'GET',undefined,controller.signal)
     result.then(data=>{
       if (!controller.signal.aborted) setState({kind:'ready',data})
     }).catch(error=>{

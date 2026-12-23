@@ -1,3 +1,4 @@
+/** @type {import('../src/premium').Recipe[]} */
 export const recipes = [
   {id:'r6',title:'Salada de frango e tomate',category:'Emagrecimento',duration:'10 min',icon:'',portions:2,items:[['frango',160],['tomate',240],['espinafre',60],['azeite',10]],steps:['Lave as folhas e corte o tomate.','Desfie o frango já assado e misture com os vegetais.','Tempere com o azeite e divida em duas porções.']},
   {id:'r7',title:'Arroz com frango e grão-de-bico',category:'Ganho de massa',duration:'15 min',icon:'',portions:2,items:[['arroz',300],['frango',240],['grao',180]],steps:['Escorra o grão-de-bico cozido.','Misture com o arroz cozido e o frango assado em pedaços.','Aqueça por completo e divida as porções.']},
@@ -24,6 +25,7 @@ export const foods = {
   tomate: {label: 'Tomate cru', kcal: 18, protein: 0.88, carbs: 3.89, fat: 0.2},
 }
 
+/** @type {import('../src/premium').TrainingPlan[]} */
 export const plans = [
   {id: 'plan1', title: 'Primeiros passos na corrida', sport: 'Corrida', level: 'Iniciante', description: 'Experimente alternar corrida confortável e caminhada em sessões curtas.', sessions: [[0, 'Corrida e caminhada', 20], [2, 'Corrida leve', 25], [4, 'Corrida e caminhada', 25], [7, 'Corrida leve', 30]]},
   {id: 'plan2', title: 'Mais tempo no pedal', sport: 'Ciclismo', level: 'Intermediário', description: 'Organize pedais de base com dias de recuperação entre as sessões.', sessions: [[0, 'Pedal de base', 35], [3, 'Pedal confortável', 45], [6, 'Pedal de base', 50]]},

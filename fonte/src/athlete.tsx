@@ -4,7 +4,7 @@ import { clearProfilePhoto, ProfileAvatar, ProfilePhotoEditor } from './profile-
 import { useState, type FormEvent } from 'react'
 import { Activity, Award, Bell, Check, Crown, Dumbbell, HeartPulse, History, Plus, Settings, Target, UserRound, Utensils, Zap } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
-import { usePremiumAccess } from './premium'
+import { pagesOpenTesting, usePremiumAccess } from './premium'
 import { premiumOffer, priceInReais } from './plan-pricing.mjs'
 import { isProfileWeight, sports, sportTracksDistance, streakFor, weeklyCount } from './domain.mjs'
 import { WorkoutRows } from './dashboard'
@@ -95,7 +95,7 @@ export function ProfilePage() {
   const medals = groups.flatMap(g => g.levels.filter(n => n <= g.value).map(n => ({name: g.group, label: `${n} ${g.unit}`}))).slice(0,5)
   const initials = state.settings.name.split(/\s+/).map(x => x[0]).slice(0,2).join('').toUpperCase()
   return <><Heading title="Meu perfil" subtitle="Dados pessoais e conquistas" action={<Link className="button secondary" to="/settings"><Settings size={18}/>Configurações</Link>}/><div className="detail-grid">
-    <section className="panel roomy"><div className="caption-icon"><ProfileAvatar initials={initials} large/><div><h2>{state.settings.name}</h2><p>{premium ? 'Plano Premium' : 'Plano Gratuito'} · {state.settings.private ? 'Perfil privado' : 'Perfil público'}</p></div></div><ProfilePhotoEditor/><div className="recording-metrics"><div><strong>{state.workouts.length}</strong><span>Treinos</span></div><div><strong>{km(state.workouts.reduce((n,w) => n + w.distance, 0))} km</strong><span>Distância</span></div><div><strong>{streakFor(state.workouts, state.settings.zone, today)}</strong><span>Dias seguidos</span></div></div><div className="actions"><Link className="button secondary" to="/history">Ver histórico</Link><Link className="button secondary" to="/records">Ver recordes</Link></div></section>
+    <section className="panel roomy"><div className="caption-icon"><ProfileAvatar initials={initials} large/><div><h2>{state.settings.name}</h2><p>{pagesOpenTesting?'Acesso de teste':premium ? 'Plano Premium' : 'Plano Gratuito'} · {state.settings.private ? 'Perfil privado' : 'Perfil público'}</p></div></div><ProfilePhotoEditor/><div className="recording-metrics"><div><strong>{state.workouts.length}</strong><span>Treinos</span></div><div><strong>{km(state.workouts.reduce((n,w) => n + w.distance, 0))} km</strong><span>Distância</span></div><div><strong>{streakFor(state.workouts, state.settings.zone, today)}</strong><span>Dias seguidos</span></div></div><div className="actions"><Link className="button secondary" to="/history">Ver histórico</Link><Link className="button secondary" to="/records">Ver recordes</Link></div></section>
     <section className="panel roomy"><div className="panel-heading"><h2>Medalhas</h2><Link className="text-button" to="/medals">Ver coleção</Link></div>{medals.length ? medals.map(m => <div className="line-row" key={m.name+m.label}><span><Award size={17}/> {m.name}</span><strong>{m.label}</strong></div>) : <p className="muted">Nenhuma medalha desbloqueada.</p>}</section>
   </div></>
 }
@@ -188,7 +188,7 @@ const premiumFeatures = [
 export function SubscriptionPage() {
   const access=usePremiumAccess()
   return <>
-    <Heading title="Gratuito e Premium" subtitle="Compare os recursos do SportLife."/>
+    <Heading title="Gratuito e Premium" subtitle={pagesOpenTesting?"Todos os recursos Premium estão liberados gratuitamente durante os testes.":"Compare os recursos do SportLife."}/>
     <div className="subscription-grid">
       <section className="panel light-panel roomy subscription-plan" aria-labelledby="free-plan-title">
         <div className="subscription-plan-header">
@@ -204,16 +204,16 @@ export function SubscriptionPage() {
           <span className="icon-tile amber"><Crown size={22} aria-hidden="true"/></span>
           <div><h2 id="premium-plan-title">SportLife Premium</h2><p>Inclui todos os recursos do Gratuito</p></div>
         </div>
-        <div className="subscription-price">
+        {!pagesOpenTesting&&<div className="subscription-price">
           <span className="badge rose">Preço promocional</span>
           <p><strong>{priceInReais(premiumOffer.promoCents)}</strong> <span>por mês</span></p>
           <p className="muted">Preço normal <s>{priceInReais(premiumOffer.regularCents)}</s> por mês</p>
-        </div>
+        </div>}
         <ul className="subscription-benefits">{premiumFeatures.map(({icon: Icon, tone, title, description}) => <li key={title}>
           <span className={`icon-tile ${tone}`}><Icon size={19} aria-hidden="true"/></span>
           <div><h3>{title}</h3><p>{description}</p></div>
         </li>)}</ul>
-        <p className="subscription-status">{access==='premium'?'Premium ativo na sua conta.':'A contratação ainda está em preparação.'}</p>
+        <p className="subscription-status">{pagesOpenTesting?'Acesso gratuito durante os testes.':access==='premium'?'Premium ativo na sua conta.':'A contratação ainda está em preparação.'}</p>
       </section>
     </div>
   </>
