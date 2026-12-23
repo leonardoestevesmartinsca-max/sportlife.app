@@ -1,7 +1,7 @@
 import {community} from '../src/cloud-social.ts'
 import assert from 'node:assert/strict'
 import {initializeApp} from '@firebase/app'
-import {connectFirestoreEmulator,getFirestore,doc,setDoc,updateDoc,collection,query,where,getDocsFromServer,getCountFromServer,deleteDoc,serverTimestamp,terminate} from '@firebase/firestore'
+import {connectFirestoreEmulator,getFirestore,doc,setDoc,updateDoc,collection,query,where,getDocsFromServer,getDocFromServer,getCountFromServer,deleteDoc,serverTimestamp,terminate} from '@firebase/firestore'
 function client(id){const db=getFirestore(initializeApp({projectId:'demo-feed'},id));connectFirestoreEmulator(db,'127.0.0.1',18662,{mockUserToken:{sub:id,email_verified:true}});return db}
 const owner=client('owner'),viewer=client('viewer'),other=client('other')
 const http='http://127.0.0.1:18662/v1/projects/demo-feed/databases/(default)/documents/'
@@ -26,6 +26,15 @@ try{
  assert.equal((await ownerService.feedPage('sportlife_messages','owner')).rows.filter(r=>r.id==='owner_retry1').length,1)
  await ownerService.deleteMessage('owner_retry1')
  await assert.rejects(ownerService.post({...demoPost,id:'foto',image:'data:image/webp;base64,'+'A'.repeat(266667)}),{code:'permission-denied'})
+ await ownerService.setBirthday('1995-05-15')
+ assert.equal(await ownerService.birthday(),'1995-05-15')
+ await assert.rejects(community(viewer,'viewer').setBirthday('dados extras'),{code:'permission-denied'})
+ await assert.rejects(getDocFromServer(doc(viewer,'sportlife_profile_birthdays','owner')),{code:'permission-denied'})
+ await assert.rejects(getDocsFromServer(collection(viewer,'sportlife_profile_birthdays')),{code:'permission-denied'})
+ await ownerService.publishProfileCard('',30,'')
+ assert.equal((await community(viewer,'viewer').readProfile('owner')).age,30)
+ await assert.rejects(ownerService.publishProfileCard('',17,''),{code:'permission-denied'})
+ await assert.rejects(ownerService.publishProfileCard('',30,'inexistente'),{code:'permission-denied'})
  const comment='sportlife_messages/owner_post/comments/first'
  const service=community(viewer,'viewer')
  const message={source:'sportlife_messages',id:'owner_post'}
@@ -49,6 +58,7 @@ try{
  await setDoc(doc(other,publicFollow),{accepted:true})
  await deleteDoc(doc(other,publicFollow))
  await seed('sportlife_directory/owner',{private:{booleanValue:true}})
+ await assert.rejects(getDocFromServer(doc(viewer,'sportlife_profile_cards','owner')),{code:'permission-denied'})
  await assert.rejects(service.comments(activity),{code:'permission-denied'})
  await assert.rejects(read(viewer),{code:'permission-denied'})
  await assert.rejects(getDocsFromServer(collection(viewer,'sportlife_messages/owner_post/comments')),{code:'permission-denied'})

@@ -22,6 +22,26 @@ export function community(db:Firestore,uid:string) {
     return collection(parent,'comments')
   }
   return {
+    async profileCounts(){
+      const incoming=getCountFromServer(query(collection(db,'feedAuthors',uid,'followers'),where('accepted','==',true)))
+      const authors=await getDocsFromServer(query(collection(db,'feedAuthors'),orderBy(documentId()),limit(51)))
+      const outgoing=await Promise.all(authors.docs.slice(0,50).filter(a=>a.id!==uid).map(a=>getDocFromServer(doc(a.ref,'followers',uid))))
+      return {followers:(await incoming).data().count,following:outgoing.filter(d=>d.get('accepted')===true).length,partial:authors.size>50}
+    },
+    async readProfile(id:string){
+      const snap=await getDocFromServer(doc(db,'feedAuthors',id))
+      if(!snap.exists())return undefined
+      const brief=await getDocFromServer(doc(db,'sportlife_profile_cards',id)).catch(()=>undefined)
+      return {name:String(snap.get('name')||'Atleta'),private:snap.get('private')!==false,
+        photo:brief?.get('photo') as string|undefined,age:brief?.get('age') as number|undefined,club:brief?.get('club') as string|undefined}
+    },
+    async birthday(){
+      return (await getDocFromServer(doc(db,'sportlife_profile_birthdays',uid))).get('date') as string|undefined
+    },
+    setBirthday(date:string){return setDoc(doc(db,'sportlife_profile_birthdays',uid),{date})},
+    publishProfileCard(photo:string,age:number|null,club:string){
+      return setDoc(doc(db,'sportlife_profile_cards',uid),{photo,age,club})
+    },
     async feedAuthors(extra:string[],size=11){
       const ref=collection(db,'feedAuthors')
       const list=await getDocsFromServer(query(ref,orderBy(documentId()),limit(size)))

@@ -27,7 +27,7 @@ export type Meal = { id: string; title: string; time: string; items: MealItem[] 
 export type MealPlan = { id: string; title: string; meals: Meal[]; archived?: boolean }
 export type Notice = { id: string; title: string; description: string; to: string; read?: boolean }
 export type Saved = { id: string; type: 'Post' | 'Clube' | 'Plano' | 'Receita' | 'Alongamento' }
-export type Settings = { region?:{country:string;uf:string;cityId:string}; announcePace?:boolean; weeklySessions?:number; favoriteSport?:Sport; registered?:boolean; photo?:string; name: string; zone: string; private: boolean; waterTarget: number; healthSleepGoal:number; healthBodyModel:string; healthConsent: boolean; consentEvents: { time: string; accepted: boolean; version: string }[]; audio: boolean; vibration: boolean; notifications: boolean; nav: 'bottom' | 'top'; profileWeightKg: number | null }
+export type Settings = { cover?:string; bio?:string; height_cm?:number; region?:{country:string;uf:string;cityId:string}; announcePace?:boolean; weeklySessions?:number; favoriteSport?:Sport; registered?:boolean; photo?:string; name: string; zone: string; private: boolean; waterTarget: number; healthSleepGoal:number; healthBodyModel:string; healthConsent: boolean; consentEvents: { time: string; accepted: boolean; version: string }[]; audio: boolean; vibration: boolean; notifications: boolean; nav: 'bottom' | 'top'; profileWeightKg: number | null }
 export type State = {
   settings: Settings; workouts: Workout[]; water: Log[]; checkins: Checkin[]; goals: Goal[]; posts: Post[]; clubs: Club[]; events: ClubEvent[];
   schedule: ScheduleItem[]; shopping: ShoppingItem[]; meals: MealPlan[]; activeMeal: string; notices: Notice[];

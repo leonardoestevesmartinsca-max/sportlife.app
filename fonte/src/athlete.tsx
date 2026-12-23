@@ -1,6 +1,6 @@
 import {Region} from './region'
 import { FavoriteSport, favorite } from './favorite-sport'
-import { clearProfilePhoto, ProfileAvatar, ProfilePhotoEditor } from './profile-photo'
+import { clearProfilePhoto, ProfilePhotoEditor } from './profile-photo'
 import { useState, type FormEvent } from 'react'
 import { Activity, Award, Bell, Check, Crown, Dumbbell, HeartPulse, History, Plus, Settings, Target, UserRound, Utensils, Zap } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
@@ -59,7 +59,7 @@ export function GoalsPage() {
   </>
 }
 
-function medalsFor(workouts: Workout[]) {
+export function medalsFor(workouts: Workout[]) {
   return sports.flatMap(sport => {
     const tracksDistance = sportTracksDistance(sport)
     const valid = workouts.filter(w => w.sport === sport && (w.quality === 'verified' || (!tracksDistance && w.quality === 'manual')))
@@ -81,24 +81,7 @@ export function MedalsPage() {
   return <><Heading title="Medalhas" subtitle={`${unlocked} de ${total} medalhas conquistadas`} action={<Link className="button secondary" to="/goals">Minhas metas</Link>}/><div className="card-grid">{groups.map(g => <section className="panel roomy" key={g.group}><h2>{g.group}</h2><div className="medal-list">{g.levels.map(n => <div key={n} className={g.value >= n ? 'unlocked' : ''}><Award size={24}/><small>{n} {g.unit}</small><span className="sr-only">{g.value >= n ? 'Desbloqueada' : 'Bloqueada'}</span></div>)}</div></section>)}</div></>
 }
 
-export function ProfilePage() {
-  const {name} = useParams()
-  const premium = usePremiumAccess() === 'premium'
-  const {state, change, today} = useSport()
-  if (name) {
-    const author = state.posts.find(p => p.author === name && !p.mine && !state.blocked.includes(name))
-    if (!author) return <Empty icon={UserRound} title="Perfil indisponível"/>
-    const following = state.following.includes(name)
-    return <><Heading title={name} subtitle="Comunidade SportLife"/><section className="panel roomy"><div className="caption-icon"><div className="avatar large">{author.initials}</div><div><h2>{name}</h2><p>Atleta SportLife</p></div></div><div className="actions"><button className="button primary" onClick={() => change(s => ({...s, following: following ? s.following.filter(a => a !== name) : [...s.following, name]}))}>{following ? 'Deixar de seguir' : 'Seguir atleta'}</button></div></section></>
-  }
-  const groups = medalsFor(state.workouts)
-  const medals = groups.flatMap(g => g.levels.filter(n => n <= g.value).map(n => ({name: g.group, label: `${n} ${g.unit}`}))).slice(0,5)
-  const initials = state.settings.name.split(/\s+/).map(x => x[0]).slice(0,2).join('').toUpperCase()
-  return <><Heading title="Meu perfil" subtitle="Dados pessoais e conquistas" action={<Link className="button secondary" to="/settings"><Settings size={18}/>Configurações</Link>}/><div className="detail-grid">
-    <section className="panel roomy"><div className="caption-icon"><ProfileAvatar initials={initials} large/><div><h2>{state.settings.name}</h2><p>{pagesOpenTesting?'Acesso de teste':premium ? 'Plano Premium' : 'Plano Gratuito'} · {state.settings.private ? 'Perfil privado' : 'Perfil público'}</p></div></div><ProfilePhotoEditor/><div className="recording-metrics"><div><strong>{state.workouts.length}</strong><span>Treinos</span></div><div><strong>{km(state.workouts.reduce((n,w) => n + w.distance, 0))} km</strong><span>Distância</span></div><div><strong>{streakFor(state.workouts, state.settings.zone, today)}</strong><span>Dias seguidos</span></div></div><div className="actions"><Link className="button secondary" to="/history">Ver histórico</Link><Link className="button secondary" to="/records">Ver recordes</Link></div></section>
-    <section className="panel roomy"><div className="panel-heading"><h2>Medalhas</h2><Link className="text-button" to="/medals">Ver coleção</Link></div>{medals.length ? medals.map(m => <div className="line-row" key={m.name+m.label}><span><Award size={17}/> {m.name}</span><strong>{m.label}</strong></div>) : <p className="muted">Nenhuma medalha desbloqueada.</p>}</section>
-  </div></>
-}
+export {ProfilePage} from './athlete-profile'
 
 export function SettingsPage() {
   const {state, change, message} = useSport()
@@ -126,7 +109,7 @@ export function SettingsPage() {
     change(s => ({...s, settings: {...s.settings, name, zone, nav, profileWeightKg, region:{country:String(form.get('country')||''),uf:String(form.get('uf')||''),cityId:String(form.get('cityId')||'')}, favoriteSport:favorite(form.get("favoriteSport"))}}))
     message('Preferências salvas.')
   }
-  return <><Heading title="Configurações" subtitle="Preferências e dados pessoais"/><div className="detail-grid">
+  return <><Heading title="Configurações" subtitle="Preferências e dados pessoais"/><ProfilePhotoEditor/><div className="detail-grid">
     <section className="panel roomy"><h2>Perfil e preferências</h2><form className="stack" onSubmit={updateProfile}>
       <label>Nome de exibição<input name="name" defaultValue={state.settings.name} maxLength={60} required/></label><label>Fuso horário<Select name="zone" defaultValue={state.settings.zone}>{['America/Sao_Paulo','America/Manaus','America/Fortaleza','America/Recife','America/Rio_Branco','Europe/Lisbon','UTC'].map(zone => <option key={zone}>{zone}</option>)}</Select></label>
       <ProfileWeightField weightKg={state.settings.profileWeightKg}/><FavoriteSport key={state.settings.favoriteSport} initial={state.settings.favoriteSport}/>

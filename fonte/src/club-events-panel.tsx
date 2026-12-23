@@ -1,3 +1,4 @@
+import {Link} from 'react-router-dom'
 import {useEffect,useState} from 'react'
 import type {ClubEvent} from './model'
 import {useSport} from './store'
@@ -39,7 +40,7 @@ export function ClubMembers({id,owner}:{id:string,owner:boolean}){
   const act=(promise:Promise<unknown>|undefined)=>void promise?.catch(()=>message('Não foi possível salvar. Tente novamente.'))
   return <details className="panel roomy"><summary>Membros</summary><label>Pesquisar membro<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     {error&&<p role="alert">Não foi possível carregar os membros.</p>}
-    {members.filter(m=>name(m.id).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(m=><div className="actions" key={m.id}><span className="avatar" aria-hidden="true">{name(m.id).charAt(0)}</span><strong>{name(m.id)}</strong>{m.admin&&<small>Administrador</small>}{owner&&m.id!==cloudUid&&<button className="button secondary" onClick={()=>act(community?.setClubAdmin(id,m.id,!m.admin))}>{m.admin?'Remover função de administrador':'Tornar administrador'}</button>}</div>)}
+    {members.filter(m=>name(m.id).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(m=><div className="actions" key={m.id}><span className="avatar" aria-hidden="true">{name(m.id).charAt(0)}</span><Link to={"/profile/"+encodeURIComponent(m.id)}><strong>{name(m.id)}</strong></Link>{m.admin&&<small>Administrador</small>}{owner&&m.id!==cloudUid&&<button className="button secondary" onClick={()=>act(community?.setClubAdmin(id,m.id,!m.admin))}>{m.admin?'Remover função de administrador':'Tornar administrador'}</button>}</div>)}
     {admin&&!owner&&requests.map(user=><div className="actions" key={user}>{name(user)}<button onClick={()=>act(community?.membership(id,true,user))}>Aceitar</button><button onClick={()=>act(community?.refuse(id,user))}>Recusar</button></div>)}
   </details>
 }

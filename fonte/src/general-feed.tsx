@@ -88,7 +88,7 @@ function Publication({row,author,follow,service,remove,block}:{row:Row,author:Au
   return <article ref={card} className="feed-publication">{checked&&!confirmed?<p>Publicação indisponível.</p>:<>
     <div className="feed-author">
       <span className="avatar" aria-hidden="true">{initials}</span>
-      <div className="feed-author-name"><Link to={"/community?athlete="+encodeURIComponent(author.id)}><strong>{author.name}</strong></Link><small>{publishedAgo(row.time)}{author.private&&<><LockKeyhole size={13} aria-hidden="true"/> Conta privada</>}{!author.private&&" · Público"}</small></div>
+      <div className="feed-author-name"><Link to={"/profile/"+encodeURIComponent(author.id)}><strong>{author.name}</strong></Link><small>{publishedAgo(row.time)}{author.private&&<><LockKeyhole size={13} aria-hidden="true"/> Conta privada</>}{!author.private&&" · Público"}</small></div>
       {follow}
       <details className="feed-menu"><summary aria-label="Opções da publicação"><MoreHorizontal/></summary><div>{remove&&!row.activity&&<button onClick={()=>setEdit(row.text)}>Editar texto</button>}{remove&&<button onClick={remove}>Excluir</button>}{block&&<button onClick={block}>Bloquear atleta</button>}</div></details>
     </div>

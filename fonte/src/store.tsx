@@ -24,6 +24,8 @@ function load(): State {
 type Store = {
   community?: ReturnType<typeof community>
   cloudUid?: string
+  accountEmail?:string
+  signOut?:()=>Promise<void>
   state: State
   change: (change: (state: State) => State) => void
   confirmChange: (change: (state: State) => State) => Promise<void>
@@ -36,7 +38,7 @@ type Store = {
 }
 const Context = createContext<Store | null>(null)
 
-type CloudStore = {community?:ReturnType<typeof community>;uid:string; state:State; save:(before:State,after:State,workoutId?:string,confirm?:boolean)=>void|Promise<void>}
+type CloudStore = {email?:string;signOut?:()=>Promise<void>;community?:ReturnType<typeof community>;uid:string; state:State; save:(before:State,after:State,workoutId?:string,confirm?:boolean)=>void|Promise<void>}
 export function SportProvider({children,cloud}: {children: ReactNode;cloud?:CloudStore}) {
   const [local, setLocal] = useState(() => cloud?.state ?? load())
   const state = cloud?.state ?? local
@@ -110,7 +112,7 @@ export function SportProvider({children,cloud}: {children: ReactNode;cloud?:Clou
     }
   }
 
-  return <Context.Provider value={{community:cloud?.community,cloudUid:cloud?.uid,state, change: setState, confirmChange, message, today, addWater, undoWater, toggleSaved, saveWorkout}}>
+  return <Context.Provider value={{community:cloud?.community,cloudUid:cloud?.uid,accountEmail:cloud?.email,signOut:cloud?.signOut,state, change: setState, confirmChange, message, today, addWater, undoWater, toggleSaved, saveWorkout}}>
     {offline && !cloud && <div className="offline" role="status">Sem conexão. A demonstração usa os registros deste navegador.</div>}
     {children}
     {notice && <div className="toast" role="status">{notice}</div>}

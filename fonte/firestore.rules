@@ -121,6 +121,25 @@ service cloud.firestore {
         (publicAthlete(author) ||
          get(/databases/$(database)/documents/feedAuthors/$(author)/followers/$(request.auth.uid)).data.accepted==true)));
     }
+    match /sportlife_profile_birthdays/{uid} {
+      allow get,delete: if verified() && request.auth.uid==uid;
+      allow create,update: if verified() && request.auth.uid==uid
+        && request.resource.data.keys().hasOnly(['date'])
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
+    }
+    match /sportlife_profile_cards/{uid} {
+      allow get: if canReadMessage(uid);
+      allow delete: if verified() && request.auth.uid==uid;
+      allow create,update: if verified() && request.auth.uid==uid
+        && request.resource.data.keys().hasOnly(['photo','age','club'])
+        && request.resource.data.photo is string && request.resource.data.photo.size()<=262144
+        && (request.resource.data.photo=='' || request.resource.data.photo.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+'))
+        && (request.resource.data.age==null || (request.resource.data.age is int && request.resource.data.age>=18 && request.resource.data.age<=125))
+        && request.resource.data.club is string
+        && (request.resource.data.club=='' || (request.resource.data.club.matches('[a-zA-Z0-9-]{1,80}')
+          && get(clubPath(request.resource.data.club)).data.closed==false && inClub(request.resource.data.club)));
+    }
     match /feedAuthors/{author} {
       function validAuthor() {
         let d=request.resource.data;

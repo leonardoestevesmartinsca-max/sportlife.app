@@ -189,7 +189,7 @@ function PrivateData({user,children}:{user:User;children:ReactNode}) {
   }}><ProfileFields required/><FavoriteSport/><button className="button primary" disabled={pending}>Salvar perfil</button></form>{exit}</Card>
   if(pathname==='/account') return <Card><h1>Minha conta</h1><p>{user.email}</p><Link className="button primary" to="/settings">Editar perfil</Link><Link className="button secondary" to="/">Início</Link>{exit}</Card>
   if(pathname.startsWith('/account/') || ['/login','/register','/reset-password','/verify-email','/onboarding','/delete-account','/api/staff-panel/view'].includes(pathname)) return <Navigate to="/" replace/>
-  return <SportProvider cloud={{uid:user.uid,state,save,community:social}}>
+  return <SportProvider cloud={{uid:user.uid,state,save,community:social,email:user.email||undefined,signOut:()=>signOut(auth)}}>
     {(offline||pending) && <div className="offline" role="status">{offline?'Sem conexão com o Firebase. Alterações aguardam sincronização.':'Sincronizando…'}{offline&&synced&&' Última sincronização em '+new Date(synced).toLocaleString('pt-BR')+'.'}</div>}
     {children}
   </SportProvider>

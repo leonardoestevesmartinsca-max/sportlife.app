@@ -38,7 +38,7 @@ const paths = [
   ['/', /^Olá,/], ['/workout', /^Gravar atividade/], ['/history', 'Histórico'], ['/history/demo-0', /.+/],
   ['/records', 'Recordes pessoais'], ['/wellness', 'Saúde'], ['/goals', 'Metas e conquistas'], ['/medals', 'Medalhas'],
   ['/community', 'Comunidade'], ['/clubs', 'Clubes'], ['/clubs/club1', 'Corre Junto SP'], ['/challenges', 'Desafios globais'],
-  ['/profile', 'Meu perfil'], ['/profile/Lucas%20Almeida', 'Lucas Almeida'], ['/settings', 'Configurações'], ['/notifications', 'Notificações'],
+  ['/profile', /^Meu perfil · .+/], ['/profile/Lucas%20Almeida', 'Lucas Almeida'], ['/settings', 'Configurações'], ['/notifications', 'Notificações'],
   ['/subscription', 'Gratuito e Premium'], ['/recipes', 'Nutrição e receitas'], ['/meal-plans', 'Planos alimentares'],
   ['/shopping-list', 'Lista de compras'], ['/training-plans', 'Planos de treino'], ['/schedule', 'Agenda'],
   ['/stretching', 'Alongamento'], ['/saved', 'Salvos'], ['/login', 'Entrar'], ['/register', 'Criar conta'],
