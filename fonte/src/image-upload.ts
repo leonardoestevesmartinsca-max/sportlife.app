@@ -22,6 +22,11 @@ export async function compressedPhoto(file: File, purpose: 'post' | 'profile' = 
       context.fillRect(0,0,canvas.width,canvas.height)
     }
     context.drawImage(source,(source.width-width)/2,(source.height-height)/2,width,height,0,0,canvas.width,canvas.height)
-    return canvas.toDataURL(square ? 'image/jpeg' : 'image/webp', .75)
+    if(square)return canvas.toDataURL('image/jpeg',.75)
+    for(const quality of [.8,.68,.54,.4]){
+      const image=canvas.toDataURL('image/webp',quality)
+      if(image.startsWith('data:image/webp;base64,')&&image.length<=266666)return image
+    }
+    throw new Error('A foto ficou acima de 195 KiB. Escolha uma imagem menor.')
   } finally { source.close() }
 }

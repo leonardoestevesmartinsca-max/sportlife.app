@@ -1,4 +1,4 @@
-import {Bytes,documentId,getCountFromServer,getDocsFromServer,startAfter,type QueryDocumentSnapshot,type FirestoreError,updateDoc,writeBatch,deleteDoc,collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
+import {Bytes,documentId,getCountFromServer,getDocsFromServer,getDocFromServer,startAfter,type QueryDocumentSnapshot,type FirestoreError,updateDoc,writeBatch,deleteDoc,collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
 import type {Club,ClubEvent,Workout,Post} from './model'
 import type {Published} from './rankings'
 
@@ -22,27 +22,25 @@ export function community(db:Firestore,uid:string) {
     return collection(parent,'comments')
   }
   return {
+    async feedAuthors(extra:string[],size=11){
+      const ref=collection(db,'feedAuthors')
+      const list=await getDocsFromServer(query(ref,orderBy(documentId()),limit(size)))
+      const docs=await Promise.all([...new Set(extra)].filter(id=>id&&!id.includes('/')&&!list.docs.some(d=>d.id===id)).map(id=>getDocFromServer(doc(ref,id))))
+      return [...list.docs,...docs].filter(d=>d.exists()).map(d=>({id:d.id,name:String(d.get('name')||'Atleta'),private:d.get('private')!==false}))
+    },
+    async feedPage(source:FeedCollection,author:string,after?:QueryDocumentSnapshot){
+      const batch=4
+      const snap=await getDocsFromServer(query(collection(db,source),where('athlete','==',author),orderBy('published','desc'),orderBy(documentId(),'desc'),...(after?[startAfter(after)]:[]),limit(batch)))
+      const rows=snap.docs.map(d=>({id:d.id,source,edited:!!d.get('updatedAt'),text:String(d.get('caption')||''),image:d.get('image')||'',time:d.get('published')?.toMillis()||0,activity:source===feed?d.data() as FeedEntry['activity']:undefined}))
+      return {rows,after:snap.docs.at(-1),done:snap.size<batch}
+    },
+    async liked(row:FeedEntry){return (await getDocFromServer(doc(db,row.source,row.id,'likes',uid))).exists()},
     watchAuthors(cb:(v:{id:string,name:string,private?:boolean}[])=>void,fail:Failure){return onSnapshot(collection(db,'feedAuthors'),s=>cb(s.docs.map(d=>({id:d.id,name:d.get('name'),private:d.get('private')}))),fail)},
     watchFollowers(cb:(v:{id:string,accepted:boolean}[])=>void,fail:Failure){return onSnapshot(collection(db,'feedAuthors',uid,'followers'),s=>cb(s.docs.map(d=>({id:d.id,accepted:d.get('accepted')}))),fail)},
     approve(id:string){return updateDoc(doc(db,'feedAuthors',uid,'followers',id),{accepted:true})},
     unfollow(author:string,viewer=uid){return deleteDoc(doc(db,'feedAuthors',author,'followers',viewer))},
     follow(author:string,publicProfile=false){return setDoc(doc(db,'feedAuthors',author,'followers',uid),{accepted:publicProfile})},
     watchFollow(author:string,cb:(state:string)=>void,fail:Failure){return onSnapshot(doc(db,'feedAuthors',author,'followers',uid),s=>cb(s.exists()?(s.get('accepted')?'accepted':'pending'):'none'),fail)},
-    watchMessages(source:FeedCollection,author:string,size:number,cb:(v:FeedEntry[])=>void,fail:(error:FirestoreError)=>void){
-      const byAuthor=query(collection(db,source),where('athlete','==',author))
-      const options={includeMetadataChanges:true}
-      let fallback:(()=>void)|undefined
-      const read=(snapshot:import('@firebase/firestore').QuerySnapshot)=>{
-        if(snapshot.metadata.fromCache)return cb([])
-        cb(snapshot.docs.map(d=>({id:d.id,source,edited:!!d.get('updatedAt'),text:d.get('caption'),image:d.get('image')||'',time:d.get('published')?.toMillis()||0,activity:source===feed?d.data() as FeedEntry['activity']:undefined}))
-          .sort((a,b)=>b.time-a.time||b.id.localeCompare(a.id)).slice(0,size))
-      }
-      const stop=onSnapshot(query(byAuthor,orderBy('published','desc'),orderBy(documentId(),'desc'),limit(size)),options,read,error=>{
-        if(error.code==='failed-precondition')fallback=onSnapshot(query(byAuthor,limit(100)),options,read,fail)
-        else fail(error)
-      })
-      return ()=>{stop();fallback?.()}
-    },
     watchLinked(source:FeedCollection,id:string,update:(row:(FeedEntry&{athlete:string})|undefined)=>void){
       return onSnapshot(doc(db,source,id),{includeMetadataChanges:true},snap=>{
         if(!snap.exists()||snap.metadata.fromCache){update(undefined);return}
@@ -129,12 +127,18 @@ export function community(db:Firestore,uid:string) {
     },
     block(other:string){return setDoc(doc(db,'sportlife_directory',uid,'blocks',other),{since:serverTimestamp()})},
     post(post:Post){
-      const batch=writeBatch(db)
-      batch.set(doc(db,'feedAuthors',uid),{name:post.author.slice(0,80)},{merge:true})
-      batch.set(doc(db,'sportlife_messages',uid+'_'+post.id),{athlete:uid,caption:post.text,image:post.image||'',published:serverTimestamp()})
-      const chunks=JSON.stringify(post).match(/[\s\S]{1,140000}/gu)||[]
-      chunks.forEach((content,i)=>batch.set(doc(db,'sportlife_private_v1',uid,'entries','posts_'+post.id+'_'+String(i).padStart(5,'0')),{content}))
-      return batch.commit()
+      const ref=doc(db,'sportlife_messages',uid+'_'+post.id)
+      return runTransaction(db,async tx=>{
+        const current=await tx.get(ref)
+        if(current.exists()){
+          if(current.get('caption')!==post.text||current.get('image')!==(post.image||''))throw Error('Essa publicação já foi enviada. Atualize o Feed.')
+          return
+        }
+        tx.set(doc(db,'feedAuthors',uid),{name:post.author.slice(0,80)},{merge:true})
+        tx.set(ref,{athlete:uid,caption:post.text,image:post.image||'',published:serverTimestamp()})
+        const chunks=JSON.stringify(post).match(/[\s\S]{1,140000}/gu)||[]
+        chunks.forEach((content,i)=>tx.set(doc(db,'sportlife_private_v1',uid,'entries','posts_'+post.id+'_'+String(i).padStart(5,'0')),{content}))
+      })
     },
     refuse(id:string,user:string){return deleteDoc(application(id,user))},
     request(id:string){return setDoc(application(id),{requested:serverTimestamp()})},

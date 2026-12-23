@@ -9,6 +9,22 @@ import {feedCollections,type community,type FeedEntry,type CommentTarget} from '
 
 type Service=ReturnType<typeof community>
 type Row=FeedEntry
+type Stream={author:Author;source:Row['source'];rows:Row[];after?:Awaited<ReturnType<Service['feedPage']>>['after'];done:boolean}
+const compare=(a:Row,b:Row)=>b.time-a.time|| (a.id<b.id?1:a.id>b.id?-1:a.source.localeCompare(b.source))
+async function loadFeedPage(service:Service,previous:Stream[]){
+  const streams=previous.map(s=>({...s,rows:[...s.rows]}))
+  const result:{row:Row;author:Author}[]=[]
+  while(result.length<pageSize){
+    await Promise.all(streams.filter(s=>!s.done&&!s.rows.length).map(async s=>{
+      try{Object.assign(s,await service.feedPage(s.source,s.author.id,s.after))}
+      catch(e){if(e instanceof Error&&'code' in e&&e.code==='permission-denied')s.done=true;else throw e}
+    }))
+    const next=streams.filter(s=>s.rows.length).sort((a,b)=>compare(a.rows[0],b.rows[0]))[0]
+    if(!next)break
+    result.push({row:next.rows.shift()!,author:next.author})
+  }
+  return {streams,result}
+}
 type Author={id:string,name:string,private?:boolean}
 const pageSize=12
 const relativeTime=new Intl.RelativeTimeFormat('pt-BR',{numeric:'auto'})
@@ -78,7 +94,12 @@ export function Comments({service,row,authors,close,refresh}:{service:Service,ro
   </Modal>
 }
 
-function Publication({row,author,authors,follow,service,remove}:{row:Row,author:Author,authors:Author[],follow:React.ReactNode,service:Service,remove?:()=>void}){
+function Publication({row,author,authors,follow,service,remove,block}:{row:Row,author:Author,authors:Author[],follow:React.ReactNode,service:Service,remove?:()=>void,block?:()=>void}){
+  const card=useRef<HTMLElement>(null)
+  const [visible,setVisible]=useState(false)
+  const [confirmed,setConfirmed]=useState<Row>()
+  const [checked,setChecked]=useState(false)
+  const [expanded,setExpanded]=useState(false)
   const [liked,setLiked]=useState<boolean>()
   const [counts,setCounts]=useState<{likes:number,comments:number}>()
   const [show,setShow]=useState(false)
@@ -100,9 +121,19 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
     catch{setError('Não foi possível atualizar os totais.')}
   }
   useEffect(()=>{
-    void refresh()
-    return service.watchLiked(row,setLiked,()=>setError('Curtidas indisponíveis.'))
-  },[row.id,row.source,service])
+    if(!card.current||typeof IntersectionObserver==='undefined'){setVisible(true);return}
+    const observer=new IntersectionObserver(([entry])=>setVisible(entry.isIntersecting),{rootMargin:'100px'})
+    observer.observe(card.current)
+    return ()=>observer.disconnect()
+  },[])
+  useEffect(()=>{
+    if(!visible)return
+    let active=true
+    const stop=service.watchLinked(row.source,row.id,value=>{setConfirmed(value);setChecked(true)})
+    if(liked===undefined)void service.liked(row).then(value=>{if(active)setLiked(value)},()=>{if(active)setLiked(undefined)})
+    return ()=>{active=false;stop()}
+  },[row.id,row.source,visible,service])
+  row=confirmed||row
   async function toggle(){
     if(pending.current||liked===undefined)return
     pending.current=true
@@ -116,21 +147,21 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
     finally{pending.current=false;setBusy(false)}
   }
   const initials=author.name.trim().split(/\s+/).slice(0,2).map(word=>word[0]).join('')
-  return <article className="feed-publication">
+  return <article ref={card} className="feed-publication">{checked&&!confirmed?<p>Publicação indisponível.</p>:<>
     <div className="feed-author">
       <span className="avatar" aria-hidden="true">{initials}</span>
-      <div className="feed-author-name"><strong>{author.name}</strong><small>{publishedAgo(row.time)}{author.private&&<><LockKeyhole size={13} aria-hidden="true"/> Conta privada</>}</small></div>
+      <div className="feed-author-name"><Link to={"/community?athlete="+encodeURIComponent(author.id)}><strong>{author.name}</strong></Link><small>{publishedAgo(row.time)}{author.private&&<><LockKeyhole size={13} aria-hidden="true"/> Conta privada</>}{!author.private&&" · Público"}</small></div>
       {follow}
-      <details className="feed-menu"><summary aria-label="Opções da publicação"><MoreHorizontal/></summary><div><button onClick={()=>void share()}>Compartilhar</button>{remove&&!row.activity&&<button onClick={()=>setEdit(row.text)}>Editar texto</button>}{remove&&<button onClick={remove}>Excluir</button>}</div></details>
+      <details className="feed-menu"><summary aria-label="Opções da publicação"><MoreHorizontal/></summary><div><button onClick={()=>void share()}>Compartilhar</button>{remove&&!row.activity&&<button onClick={()=>setEdit(row.text)}>Editar texto</button>}{remove&&<button onClick={remove}>Excluir</button>}{block&&<button onClick={block}>Bloquear atleta</button>}</div></details>
     </div>
-    {row.text&&<p className="feed-text">{pieces(row.text).map((part,i)=>part.startsWith("#")?<Link key={i} to={"/community?tag="+encodeURIComponent(part)}>{part}</Link>:part)}{row.edited&&<small> · editado</small>}</p>}
+    {row.text&&<p className="feed-text">{pieces(!expanded&&row.text.length>240?row.text.slice(0,240)+"…":row.text).map((part,i)=>part.startsWith("#")?<Link key={i} to={"/community?tag="+encodeURIComponent(part)}>{part}</Link>:/^https?:\/\//i.test(part)?<a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a>:part)}{row.text.length>240&&<button className="text-button" onClick={()=>setExpanded(!expanded)}>{expanded?"Ver menos":"Ver mais"}</button>}{row.edited&&<small> · editado</small>}</p>}
     {row.activity&&<div className="shared-workout"><Activity aria-hidden="true"/><span>
       <strong>{row.activity.sport}</strong>
     </span><WorkoutFeedMetrics workout={row.activity} route={Boolean(row.activity.trace)}/>{row.activity.trace&&<svg viewBox="0 0 320 320" width="88" height="88" role="img" aria-label="Traçado do treino"><path d={row.activity.trace} stroke="currentColor" strokeWidth="5" fill="none"/></svg>}</div>}
-    {row.image&&<button className="feed-photo" onClick={()=>setPhoto(true)} aria-label="Ver foto da publicação"><img alt="Foto da publicação" loading="lazy" src={row.image}/></button>}
+    {row.image&&<button className="feed-photo" onClick={()=>setPhoto(true)} aria-label="Ver foto da publicação"><img alt="Foto da publicação" loading="lazy" decoding="async" src={row.image}/></button>}
     <div className="feed-actions">
-      <button className="text-button" aria-label={liked?'Remover curtida':'Curtir'} aria-pressed={Boolean(liked)} disabled={busy||liked===undefined} onClick={()=>void toggle()}><Heart size={20} fill={liked?'currentColor':'none'} aria-hidden="true"/> {counts?.likes??'…'} curtidas</button>
-      <button className="text-button" aria-label={'Abrir comentários'+(counts?', '+counts.comments:'')} onClick={()=>setShow(true)}><MessageCircle size={20} aria-hidden="true"/> {counts?.comments??'…'} comentários</button>
+      <button className="text-button" aria-label={liked?'Remover curtida':'Curtir'} aria-pressed={Boolean(liked)} disabled={busy||liked===undefined} onClick={()=>void toggle()}><Heart size={20} fill={liked?'currentColor':'none'} aria-hidden="true"/> {counts?counts.likes+' curtidas':liked?'Curtido':'Curtir'}</button>
+      <button className="text-button" aria-label={'Abrir comentários'+(counts?', '+counts.comments:'')} onClick={()=>{setShow(true);void refresh()}}><MessageCircle size={20} aria-hidden="true"/> {counts?counts.comments+' comentários':'Comentar'}</button>
       <button className="icon-button feed-share" aria-label="Compartilhar publicação" onClick={()=>void share()}><Share2 size={19}/></button>
       <SaveButton item={{type:'Post',id:row.source+'/'+row.id}}/>
     </div>
@@ -138,10 +169,10 @@ function Publication({row,author,authors,follow,service,remove}:{row:Row,author:
     {show&&<Comments service={service} row={row} authors={authors} close={()=>setShow(false)} refresh={()=>void refresh()}/>}
     {edit!==undefined&&<Modal title="Editar texto" close={()=>setEdit(undefined)}><form className="stack" onSubmit={async e=>{e.preventDefault();setBusy(true);try{await service.editMessage(row.id,edit.trim());setEdit(undefined)}catch{setError('Não foi possível salvar a edição.')}finally{setBusy(false)}}}><label>Texto<textarea maxLength={500} value={edit} onChange={e=>setEdit(e.target.value)}/></label><button className="button primary" disabled={busy||(!edit.trim()&&!row.image)}>Salvar</button></form></Modal>}
     {photo&&<Modal title="Foto da publicação" close={()=>setPhoto(false)}><img className="feed-full-photo" alt="Foto da publicação" src={row.image}/></Modal>}
-  </article>
+  </>}</article>
 }
 
-export function GeneralFeed({mine=false,localPosts,renderLocalPost}:{mine?:boolean,localPosts:Post[],renderLocalPost:(post:Post)=>ReactNode}){
+export function GeneralFeed({revision=0,mine=false,localPosts,renderLocalPost}:{revision?:number,mine?:boolean,localPosts:Post[],renderLocalPost:(post:Post)=>ReactNode}){
   const {community:service,cloudUid:uid,message,change}=useSport()
   const [search,setSearch]=useState('')
   const normalize=(value:string)=>value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
@@ -155,63 +186,66 @@ export function GeneralFeed({mine=false,localPosts,renderLocalPost}:{mine?:boole
     if(!service||!id||extra.length||!feedCollections.includes(source as Row['source']))return
     return service.watchLinked(source as Row['source'],id,setLinked)
   },[service,selectedPost])
+  const [blocked,setBlocked]=useState<string[]>([])
   const [authors,setAuthors]=useState<Author[]>()
   const [relations,setRelations]=useState<Record<string,string>>({})
-  const [groups,setGroups]=useState<Record<string,Row[]>>({})
   const [followers,setFollowers]=useState<{id:string,accepted:boolean}[]>([])
   const [busy,setBusy]=useState<Record<string,boolean>>({})
   const [error,setError]=useState('')
   const [retry,setRetry]=useState(0)
-  const [size,setSize]=useState(pageSize)
-  const end=useRef<HTMLDivElement>(null)
-
-  useEffect(()=>{
-    if(!service)return
-    const fail=()=>setError('Não foi possível carregar todos os dados do feed.')
-    const a=service.watchAuthors(setAuthors,fail)
-    const b=service.watchFollowers(setFollowers,fail)
-    return ()=>{a();b()}
-  },[service,retry])
-  useEffect(()=>{
-    if(!service||!authors)return
-    const stops=authors.filter(a=>a.id!==uid).map(a=>service.watchFollow(a.id,value=>setRelations(old=>old[a.id]===value?old:{...old,[a.id]:value}),()=>{}))
-    return ()=>stops.forEach(stop=>stop())
-  },[authors,service,uid,retry])
-  useEffect(()=>{
-    if(!service||!authors)return
-    const allowed=authors.filter(a=>a.id===uid||(!mine&&(!a.private||relations[a.id]==='accepted')))
-    const stops=allowed.flatMap(author=>feedCollections.map(source=>{
-      const key=source+'/'+author.id
-      const put=(rows:Row[])=>setGroups(old=>({...old,[key]:rows}))
-      return service.watchMessages(source,author.id,size,put,issue=>{
-        put([])
-        if(issue.code!=='permission-denied')setError('Não foi possível consultar as publicações agora.')
-      })
-    }))
-    return ()=>stops.forEach(stop=>stop())
-  },[authors,service,relations,uid,size,retry,mine])
-  const visible=authors?.filter(a=>a.id===uid||(!mine&&(!a.private||relations[a.id]==='accepted')))||[]
-  const keys=visible.flatMap(author=>feedCollections.map(source=>source+'/'+author.id))
-  const remote=visible.flatMap(author=>feedCollections.flatMap(source=>(groups[source+'/'+author.id]||[]).map(row=>({
-    key:source+'/'+row.id,time:row.time,content:{row,author}
-  }))))
-  const activities=new Set(remote.flatMap(({content})=>content.author.id===uid&&content.row.activity?[content.row.activity.workoutId]:[]))
-  const local=localPosts.filter(post=>!post.workoutId||!activities.has(post.workoutId)).map(post=>({
-    key:'local/'+post.id,time:Date.parse(post.date)||0,content:{post}
-  }))
+  const [streams,setStreams]=useState<Stream[]>([])
+  const [entries,setEntries]=useState<{row:Row;author:Author}[]>([])
+  const [loading,setLoading]=useState(true)
+  const [offline,setOffline]=useState(!navigator.onLine)
+  const mutex=useRef(false)
+  const generation=useRef(0)
   const athlete=params.get('athlete')
   const tag=params.get('tag')?.toLocaleLowerCase()
-  const rows=[...remote,...local].filter(({content})=>!athlete||('author' in content&&content.author.id===athlete)).filter(({content})=>!tag||pieces(('post' in content?content.post.text:content.row.text)||'').some(p=>p.toLocaleLowerCase()===tag)).sort((a,b)=>b.time-a.time||b.key.localeCompare(a.key))
-  const loading=!authors||keys.some(key=>!(key in groups))
-  const more=rows.length>size||keys.some(key=>groups[key]?.length===size)
   useEffect(()=>{
-    if(!end.current||loading||!more||typeof IntersectionObserver==='undefined')return
-    const observer=new IntersectionObserver(entries=>{
-      if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();setSize(n=>n+pageSize)}
-    },{rootMargin:'100px'})
-    observer.observe(end.current)
-    return ()=>observer.disconnect()
-  },[loading,more,size])
+    const update=()=>setOffline(!navigator.onLine)
+    window.addEventListener('online',update);window.addEventListener('offline',update)
+    return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}
+  },[])
+  useEffect(()=>{
+    if(!service||!uid)return
+    let active=true
+    setAuthors(undefined)
+    service.feedAuthors([uid,athlete||'',linked?.athlete||'']).then(rows=>{if(active)setAuthors(rows)},()=>{if(active){setAuthors([]);setLoading(false);setError('Não foi possível carregar os perfis.')}})
+    const stop=service.watchFollowers(setFollowers,()=>{})
+    return ()=>{active=false;stop()}
+  },[service,uid,athlete,linked?.athlete,retry])
+  useEffect(()=>{
+    if(!service||!authors)return
+    setRelations({})
+    const stops=authors.filter(a=>a.id!==uid).map(a=>service.watchFollow(a.id,value=>setRelations(old=>old[a.id]===value?old:{...old,[a.id]:value}),()=>setRelations(old=>({...old,[a.id]:'none'}))))
+    return ()=>stops.forEach(stop=>stop())
+  },[authors,service,uid])
+  const allowed=(authors||[]).filter(a=>!blocked.includes(a.id)).filter(a=>(!athlete||a.id===athlete)&&(!mine||a.id===uid)&&(a.id===uid||!a.private||relations[a.id]==='accepted'))
+  const scope=allowed.map(a=>a.id).join(',')
+  async function fetchPage(initial:Stream[],first:boolean,version:number){
+    if(!service)return
+    mutex.current=true;setLoading(true)
+    try{
+      const page=await loadFeedPage(service,initial)
+      if(generation.current!==version)return
+      setStreams(page.streams)
+      setEntries(old=>first?page.result:[...old,...page.result])
+    }catch{if(generation.current===version)setError('Não foi possível consultar as publicações. Confira a conexão e os índices do Firestore.')}
+    finally{if(generation.current===version){mutex.current=false;setLoading(false)}}
+  }
+  useEffect(()=>{
+    const version=++generation.current
+    mutex.current=false;setEntries([]);setStreams([])
+    if(!authors||selectedPost){setLoading(!authors);return}
+    setError('')
+    void fetchPage(allowed.flatMap(author=>feedCollections.map(source=>({author,source,rows:[],done:false}))),true,version)
+    return ()=>{generation.current++}
+  },[service,authors,scope,retry,revision,selectedPost,mine,athlete])
+  const remote=entries.filter(({author})=>allowed.some(a=>a.id===author.id)).map(content=>({key:content.row.source+'/'+content.row.id,time:content.row.time,content}))
+  const activities=new Set(remote.flatMap(({content})=>content.author.id===uid&&content.row.activity?[content.row.activity.workoutId]:[]))
+  const local=localPosts.filter(post=>!athlete&&(!post.workoutId||!activities.has(post.workoutId))).map(post=>({key:'local/'+post.id,time:Date.parse(post.date)||0,content:{post}}))
+  const rows=[...remote,...local].filter(({content})=>!tag||pieces(('post' in content?content.post.text:content.row.text)||'').some(p=>p.toLocaleLowerCase()===tag)).sort((a,b)=>b.time-a.time||b.key.localeCompare(a.key))
+  const more=streams.some(s=>!s.done||s.rows.length)
   if(!service||!uid)return null
 
   async function act(key:string,action:()=>Promise<unknown>){
@@ -229,33 +263,47 @@ export function GeneralFeed({mine=false,localPosts,renderLocalPost}:{mine?:boole
       else if(window.confirm(relation==='accepted'?'Deixar de seguir este atleta?':'Cancelar solicitação?'))void act(author.id,()=>service!.unfollow(author.id))
     }}>{label}</button>
   }
+  function block(author:Author){
+    if(author.id===uid||!window.confirm('Bloquear '+author.name+'?'))return
+    void act('block/'+author.id,async()=>{
+      await service!.block(author.id)
+      setBlocked(old=>[...old,author.id])
+    })
+  }
+  function ownAction(row:Row,author:Author){
+    if(author.id!==uid)return undefined
+    return ()=>{
+      if(window.confirm('Excluir esta publicação?'))void act(row.source+'/'+row.id,async()=>{
+        if(row.activity)await service!.withdraw(row.activity.workoutId,'')
+        else{
+          await service!.deleteMessage(row.id)
+          change(s=>({...s,posts:s.posts.filter(post=>uid+'_'+post.id!==row.id)}))
+        }
+        setEntries(old=>old.filter(item=>item.row.id!==row.id||item.row.source!==row.source))
+      })
+    }
+  }
   if(selectedPost){
     const author=authors?.find(a=>a.id===linked?.athlete)
     return <section className="feed-stream stack"><Link to="/community">Voltar ao feed</Link>
-      {linked&&author&&selectedPost===linked.source+'/'+linked.id?<Publication row={linked} author={author} authors={authors||[]} follow={follow(author)} service={service}/>:<p role="status">Publicação indisponível ou carregando.</p>}
+      {linked&&author&&!blocked.includes(author.id)&&selectedPost===linked.source+'/'+linked.id?<Publication row={linked} author={author} authors={authors||[]} follow={follow(author)} service={service} remove={ownAction(linked,author)} block={author.id===uid?undefined:()=>block(author)}/>:<p role="status">Publicação indisponível ou carregando.</p>}
     </section>
   }
   return <section className="feed-stream stack">
     <h2>{mine?'Minhas publicações':'Feed geral'}</h2>
+    {offline&&<p role="status">Sem conexão. Reconecte para atualizar o Feed.</p>}
+    {!mine&&!athlete&&!tag&&<p className="feed-scope">Publicações recentes de uma seleção de atletas. Encontre outros perfis em <Link to="/community?aba=Explorar">Explorar</Link>.</p>}
     {athlete&&<p>{authors?.find(a=>a.id===athlete)?.name||'Atleta'} · <Link to="/community">Voltar ao feed</Link></p>}
     {tag&&<p>Filtro: {tag} · <Link to="/community">Limpar filtro</Link></p>}
     {error&&<p role="alert">{error} <button className="text-button" onClick={()=>{setError('');setRetry(n=>n+1)}}>Tentar novamente</button></p>}
     {!rows.length&&loading&&!error&&<div className="feed-placeholder" role="status" aria-label="Carregando publicações"/>}
     {!rows.length&&!loading&&<p>Nenhuma publicação disponível. <button className="text-button" onClick={()=>setRetry(n=>n+1)}>Atualizar</button></p>}
-    {rows.slice(0,size).map(({key,content})=>{
+    {rows.map(({key,content})=>{
       if('post' in content)return <div key={key}>{renderLocalPost(content.post)}</div>
       const {row,author}=content
-      return <Publication key={key} row={row} author={author} authors={authors||[]} follow={follow(author)} service={service} remove={author.id===uid?()=>{
-        if(window.confirm('Excluir esta publicação?'))void act(key,async()=>{
-          if(row.activity)await service.withdraw(row.activity.workoutId,'')
-          else {
-            await service.deleteMessage(row.id)
-            change(s=>({...s,posts:s.posts.filter(post=>uid+'_'+post.id!==row.id)}))
-          }
-        })
-      }:undefined}/>
+      return <Publication key={key} row={row} author={author} authors={authors||[]} follow={follow(author)} service={service} remove={ownAction(row,author)} block={author.id===uid?undefined:()=>block(author)}/>
     })}
-    {more&&<div ref={end}><button className="button secondary" disabled={loading} onClick={()=>setSize(n=>n+pageSize)}>{loading?'Carregando…':'Carregar mais'}</button></div>}
+    {more&&<div><button className="button secondary" disabled={loading} onClick={()=>{if(!mutex.current)void fetchPage(streams,false,generation.current)}}>{loading?'Carregando…':'Carregar mais'}</button></div>}
     <details><summary>Atletas e seguidores</summary><label>Pesquisar atleta<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Nome ou identificador"/></label>
       {search&&!authors?.some(a=>a.id!==uid&&normalize(a.name+' '+a.id).includes(normalize(search)))&&<p>Nenhum atleta encontrado.</p>}
       {authors?.filter(a=>a.id!==uid&&normalize(a.name+' '+a.id).includes(normalize(search))).slice(0,50).map(a=><div key={a.id} className="feed-person"><button className="text-button" onClick={()=>setSelected(a)}>{a.name}</button><span>{a.private&&' · Conta privada'}</span>{follow(a)}</div>)}
