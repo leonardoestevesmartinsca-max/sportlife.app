@@ -68,23 +68,30 @@ function Composer({club, close, inline=false}: {club?: string; inline?:boolean; 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [valid,setValid]=useState(false)
+  const [preview,setPreview]=useState('')
+  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview)},[preview])
+  const submitting=useRef(false)
+  const operation=useRef(uid())
   async function submit(e: FormEvent<HTMLFormElement>) {
     const values = dataOf(e)
+    if(submitting.current)return
     const text = String(values.get('text')).trim()
     const file = values.get('image') as File
     if (!text && !file.size) {setError('Escreva uma mensagem ou selecione uma foto.'); return}
+    if(community&&!navigator.onLine){setError('Sem conexão. Reconecte e tente novamente.');return}
+    submitting.current=true
     try {
       setBusy(true)
       const image = file.size ? await compressedPhoto(file) : undefined
-      const newPost: Post = {id: uid(), author: state.settings.name, initials: state.settings.name.split(/\s+/).slice(0,2).map(s => s[0]).join('').toUpperCase(), text, image, likes: 0, comments: [], mine: true, date: new Date().toISOString(), club}
+      const newPost: Post = {id: operation.current, author: state.settings.name, initials: state.settings.name.split(/\s+/).slice(0,2).map(s => s[0]).join('').toUpperCase(), text, image, likes: 0, comments: [], mine: true, date: new Date().toISOString(), club}
       if(community && !club)await community.post({...newPost,publicMessage:true}); else change(s => ({...s, posts: [newPost, ...s.posts]}))
       message(community?'Publicação salva na sua conta.':'Publicação salva neste dispositivo.')
       close()
     } catch (issue) {setError(issue instanceof Error ? issue.message : 'Não foi possível processar a imagem.')}
-    finally {setBusy(false)}
+    finally {submitting.current=false;setBusy(false)}
   }
-  const content=<>{community&&<p>{club?'Esta publicação ficará na sua conta.':state.settings.private?'Somente seguidores aprovados poderão ver.':'Esta publicação aparecerá no feed geral.'} Para compartilhar um treino, abra o <Link to="/history">histórico</Link> e escolha Publicar.</p>}<form className="stack" onChange={e=>{const values=new FormData(e.currentTarget);setValid(Boolean(String(values.get("text")||"").trim()||(values.get("image") as File)?.size))}} onSubmit={submit}><label>Mensagem<textarea name="text" rows={4} maxLength={500} placeholder={club?"Compartilhe algo com o clube…":"O que está treinando hoje?"}/></label><label><span><ImagePlus size={16}/> Foto (opcional)</span><input type="file" name="image" accept={photoAccept}/></label>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions">{!inline&&<button className="button secondary" type="button" onClick={close}>Cancelar</button>}<button className="button primary" disabled={busy||!valid}>{busy ? 'Processando…' : 'Publicar'}</button></div></form></>
-  return inline?content:<Modal title="Nova publicação" close={close}>{content}</Modal>
+  const content=<>{community&&<p>{club?'Esta publicação ficará na sua conta.':state.settings.private?'Somente seguidores aprovados poderão ver.':'Esta publicação aparecerá no feed geral.'} Para compartilhar um treino, abra o <Link to="/history">histórico</Link> e escolha Publicar.</p>}<form className="stack" onChange={e=>{const values=new FormData(e.currentTarget);setValid(Boolean(String(values.get("text")||"").trim()||(values.get("image") as File)?.size))}} onSubmit={submit}><label>Mensagem<textarea name="text" rows={4} maxLength={500} placeholder={club?"Compartilhe algo com o clube…":"O que está treinando hoje?"}/></label><label><span><ImagePlus size={16}/> Foto (opcional)</span><input type="file" name="image" accept={photoAccept} onChange={e=>{const image=e.target.files?.[0];setPreview(image&&photoAccept.split(',').includes(image.type)?URL.createObjectURL(image):'')}}/></label>{preview&&<img className="composer-preview" alt="Prévia da foto da publicação" src={preview}/>}<small>Publique fotos que você tem autorização para compartilhar.</small>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions">{!inline&&<button className="button secondary" type="button" onClick={close}>Cancelar</button>}<button className="button primary" disabled={busy||!valid}>{busy ? 'Processando…' : 'Publicar'}</button></div></form></>
+  return inline?content:<Modal title="Nova publicação" close={()=>{if(!submitting.current)close()}}>{content}</Modal>
 }
 
 export function CommunityPage() {
@@ -95,18 +102,19 @@ export function CommunityPage() {
   const tab=tabs.includes(requested)?requested:'Feed'
   const [eventClub,setEventClub]=useState('')
   const [draft,setDraft]=useState(0)
+  const [compose,setCompose]=useState(false)
   const {clubs}=useClubs()
   const unread=state.notices.filter(n=>!n.read).length
   const posts=state.posts.filter(p=>!p.club&&(!community||!p.publicMessage)&&!state.blocked.includes(p.author)&&(tab!=='Meu perfil'||p.mine))
   const choose=(name:string)=>setParams(name==='Feed'?{}:{aba:name})
   return <><Heading title="Comunidade" action={<button className="button secondary" aria-label={unread+' alertas não lidos'} onClick={()=>choose('Alertas')}><Bell size={19}/>{unread}</button>}/>
   <nav className="community-tabs" aria-label="Seções da Comunidade">{tabs.map(t=><button key={t} aria-pressed={t===tab} onClick={()=>choose(t)}>{t}</button>)}</nav>
-  {(tab==='Feed'||tab==='Meu perfil')&&<div className="stack">{tab==='Feed'&&!params.has('post')&&<section className="panel roomy"><Composer inline key={draft} close={()=>setDraft(v=>v+1)}/></section>}
-    {community?<GeneralFeed key={(cloudUid||'')+tab} mine={tab==='Meu perfil'} localPosts={posts} renderLocalPost={post=><PostCard post={post}/>}/>:posts.length?posts.map(p=><PostCard key={p.id} post={p}/>):<p>Nenhuma publicação.</p>}</div>}
+  {(tab==='Feed'||tab==='Meu perfil')&&<div className="community-timeline stack">{tab==='Feed'&&!params.has('post')&&<section className="community-composer panel"><button type="button" onClick={()=>setCompose(true)}><span className="avatar" aria-hidden="true">{state.settings.name.trim().charAt(0)}</span><span>Compartilhe seu progresso</span><Plus size={20} aria-hidden="true"/></button></section>}
+    {community?<GeneralFeed revision={draft} key={(cloudUid||'')+tab} mine={tab==='Meu perfil'} localPosts={posts} renderLocalPost={post=><PostCard post={post}/>}/>:posts.length?posts.map(p=><PostCard key={p.id} post={p}/>):<p>Nenhuma publicação.</p>}</div>}
   {tab==='Explorar'&&<Explore clubs={clubs}/>}
   {tab==='Desafios'&&<ChallengesPage/>}
   {tab==='Eventos'&&<div className="stack">{community?<><label>Agenda<Select value={eventClub} onChange={e=>setEventClub(e.target.value)}><option value="">Eventos gerais</option>{clubs.filter(c=>c.mine||c.joined).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</Select></label><ClubEvents key={eventClub} id={eventClub}/></>:state.events.map(e=><p key={e.id}>{e.title} · {shortDate(e.day)}</p>)}</div>}
-  {tab==='Alertas'&&<NotificationsPage/>}</>
+  {tab==='Alertas'&&<NotificationsPage/>}{compose&&<Composer close={()=>{setCompose(false);setDraft(v=>v+1)}}/>}</>
 }
 
 function memberCount(total:number) {

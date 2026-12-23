@@ -18,6 +18,14 @@ try{
  assert.equal((await getCountFromServer(collection(owner,'sportlife_messages/owner_post/likes'))).data().count,1)
  await deleteDoc(doc(viewer,like))
  assert.equal((await getCountFromServer(collection(owner,'sportlife_messages/owner_post/likes'))).data().count,0)
+ const ownerService=community(owner,'owner')
+ const demoPost={id:'retry1',author:'Atleta',text:'Publicação de homologação'}
+ await ownerService.post(demoPost)
+ await ownerService.post(demoPost)
+ await assert.rejects(ownerService.post({...demoPost,text:'Outro conteúdo'}))
+ assert.equal((await ownerService.feedPage('sportlife_messages','owner')).rows.filter(r=>r.id==='owner_retry1').length,1)
+ await ownerService.deleteMessage('owner_retry1')
+ await assert.rejects(ownerService.post({...demoPost,id:'foto',image:'data:image/webp;base64,'+'A'.repeat(266667)}),{code:'permission-denied'})
  const comment='sportlife_messages/owner_post/comments/first'
  const service=community(viewer,'viewer')
  const message={source:'sportlife_messages',id:'owner_post'}
@@ -84,5 +92,15 @@ try{
  await assert.rejects(manager.retireClub('club'),{code:'permission-denied'})
  await service.retireClub('club')
  await assert.rejects(service.commentCount(clubActivity),{code:'permission-denied'})
+ await setDoc(doc(owner,'feedAuthors/owner'),{name:'Atleta',private:true})
+ for(let i=0;i<13;i++)await ownerService.post({...demoPost,id:'cursor'+i})
+ let cursor
+ const unique=new Set()
+ for(let n=0;n<4;n++){
+   const page=await ownerService.feedPage('sportlife_messages','owner',cursor)
+   cursor=page.after
+   for(const row of page.rows){assert.ok(!unique.has(row.id));unique.add(row.id)}
+ }
+ assert.equal(unique.size,14)
  console.log('OK comentários em postagens, atividades e clubes, com privacidade e bloqueios')
 }finally{await Promise.all([owner,viewer,other].map(terminate))}
