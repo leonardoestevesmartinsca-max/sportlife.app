@@ -866,3 +866,4 @@ dialog.athlete-medal-sheet{max-height:90dvh;margin:auto auto 0;width:min(100%,42
 .progress-bars strong,.progress-bars small{font-size:.7rem}
 .progress-track{height:6rem;display:flex;align-items:end;justify-content:center;border-bottom:1px solid hsl(var(--border))}
 .progress-track span{width:60%;border-radius:.3rem .3rem 0 0;background:hsl(var(--primary))}
+.athlete-numbers strong{overflow-wrap:anywhere;font-size:clamp(1rem,4.3vw,1.4rem)}
