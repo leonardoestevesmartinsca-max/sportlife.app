@@ -905,3 +905,12 @@ dialog .recipe-photo{border-radius:.65rem}
   .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .dashboard-top,.dashboard-lower{grid-template-columns:minmax(0,1fr)}
 }
+
+.medal-art-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem}
+.athlete-medal-sheet .medal-art-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+.medal-art-button{width:100%;min-height:48px;border:1px solid hsl(var(--border));border-radius:.5rem;background:hsl(var(--surface));color:inherit;padding:.2rem;display:grid;place-items:center;gap:.25rem}
+.medal-art-button small{font-size:.65rem;text-align:center;overflow-wrap:anywhere}
+.medal-art{width:min(100%,3rem);height:auto;display:block}
+.medal-art.locked{opacity:.52}
+.medal-detail .medal-art{width:6rem;margin-inline:auto}
+.athlete-earned .medal-art{margin-inline:auto}

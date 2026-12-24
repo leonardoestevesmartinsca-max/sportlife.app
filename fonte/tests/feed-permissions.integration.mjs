@@ -27,7 +27,7 @@ try{
  await ownerService.deleteMessage('owner_retry1')
  await assert.rejects(ownerService.post({...demoPost,id:'foto',image:'data:image/webp;base64,'+'A'.repeat(266667)}),{code:'permission-denied'})
  const privateEntry='sportlife_private_v1/owner/entries/'
- for(const key of ['workouts_teste_00000','goals_teste_00000']){
+ for(const key of ['workouts_teste_00000','goals_teste_00000','planProgress_teste_00000']){
    await setDoc(doc(owner,privateEntry+key),{content:'{}'})
    await assert.rejects(getDocFromServer(doc(viewer,privateEntry+key)),{code:'permission-denied'})
    await assert.rejects(setDoc(doc(viewer,privateEntry+key),{content:'{}'}),{code:'permission-denied'})

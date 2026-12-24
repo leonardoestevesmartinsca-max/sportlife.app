@@ -3,7 +3,7 @@ import {ageOn} from './athlete-progress-data'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {ArrowLeft,ChartNoAxesColumn,Award,Camera,ChevronRight,Crown,LogOut,Pencil,Save,Settings,Trophy,X} from 'lucide-react'
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom'
-import {medalsFor} from './athlete'
+import {MedalArt,MedalCollection,medalsFor} from './medal-art'
 import {ProfileAvatar} from './profile-photo'
 import {compressedPhoto,photoAccept} from './image-upload'
 import {km,shortDate,type Workout} from './model'
@@ -93,7 +93,7 @@ function OwnProfile(){
   },[community,reload])
   const age=ageOn(birth,today)
   const groups=medalsFor(state.workouts)
-  const achieved=groups.flatMap(g=>g.levels.filter(n=>n<=g.value).map(n=>({key:g.group+n,label:g.group.split(' · ')[0]+' · '+n+' '+g.unit})))
+  const achieved=groups.flatMap(g=>g.medals.filter(m=>m.date))
   const total=groups.reduce((sum,g)=>sum+g.levels.length,0)
   const totals=new Map<Workout['sport'],{meters:number;count:number;seconds:number}>()
   for(const w of state.workouts){
@@ -139,7 +139,7 @@ function OwnProfile(){
     <Link className="button primary" to="/profile?view=progress"><ChartNoAxesColumn size={18}/>Ver meu progresso</Link>
     <section className="panel roomy stack"><h2>Dados físicos</h2><div className="athlete-numbers">{[['Peso (kg)',settings.profileWeightKg??'—'],['Altura (m)',settings.height_cm?(settings.height_cm/100).toLocaleString('pt-BR',{minimumFractionDigits:2}):'—'],['Idade',age===undefined?'—':age+' anos']].map(([title,value])=><div key={title}><strong>{value}</strong><small>{title}</small></div>)}</div>{!birth&&<small>Use Editar para adicionar sua data de nascimento.</small>}</section>
     <button className="panel roomy athlete-medal-summary" onClick={()=>setBoard(true)}><span><Trophy size={20}/> <strong>Medalhas · {achieved.length}/{total}</strong><small>Ver todas <ChevronRight size={14}/></small></span>
-      {achieved.length?<span className="athlete-earned">{achieved.slice(0,5).map(m=><span key={m.key}><Award size={20}/>{m.label}</span>)}</span>:<span>Nenhuma medalha ainda. Treine para conquistar a primeira!</span>}
+      {achieved.length?<span className="athlete-earned">{achieved.slice(0,5).map(m=><span key={m.id}><MedalArt medal={m}/>{m.sport} · {m.n} {m.unit}</span>)}</span>:<span>Nenhuma medalha ainda. Treine para conquistar a primeira!</span>}
     </button>
     {totals.size>0&&<section className="panel roomy stack"><h2>Km por modalidade</h2>{[...totals].sort((a,b)=>b[1].meters-a[1].meters).map(([sport,t])=><div className="line-row" key={sport}><span><SportIcon sport={sport}/>{sport}</span><span><strong>{km(t.meters)} km</strong><small>{t.count} {t.count===1?'treino':'treinos'} · {Math.floor(t.seconds/60)} min</small></span></div>)}</section>}
     <section className="panel roomy stack"><h2>Atividades recentes</h2>{state.workouts.length?[...state.workouts].sort((a,b)=>completed(b).localeCompare(completed(a))).slice(0,5).map(w=><div className="line-row" key={w.id}><span><SportIcon sport={w.sport}/><span>{w.sport}<small>{shortDate(w.date)}</small></span></span><span><strong>{km(w.distance)} km</strong><small>{duration(w.seconds)}</small></span></div>):<p className="muted">Nenhuma atividade registrada.</p>}</section>
@@ -158,7 +158,7 @@ function OwnProfile(){
       void save(async()=>{if(community)await community.setBirthday(value);setBirth(value);setBirthDraft(undefined)},'Data de nascimento atualizada.')
     }}><label>Data de nascimento<input type="date" max={today} required value={birthDraft} onChange={e=>setBirthDraft(e.target.value)}/></label><button className="button primary" disabled={working}>Salvar</button>{error&&<p role="alert">{error}</p>}</form></Modal>}
     {board&&<Modal title={'Quadro de Medalhas · '+achieved.length+'/'+total} close={()=>setBoard(false)} className="athlete-medal-sheet"><div className="stack" onTouchStart={e=>{swipe.current=e.currentTarget.closest('.modal-inner')?.scrollTop===0?e.touches[0].clientY:undefined}} onTouchEnd={e=>{if(swipe.current!==undefined&&e.changedTouches[0].clientY-swipe.current>95)setBoard(false);swipe.current=undefined}}>
-      {groups.map(g=><section key={g.group}><h3>{g.group} · {g.levels.filter(n=>n<=g.value).length}/{g.levels.length}</h3><div className="athlete-medal-grid">{g.levels.map(n=><span key={n} className={n<=g.value?'earned':''} title={g.group+': '+n+' '+g.unit}><Award size={20}/>{n}</span>)}</div></section>)}
+      <MedalCollection groups={groups} compact/>
     </div></Modal>}
     {sharing&&community&&<Modal title="Visibilidade do perfil" close={()=>{if(!working)setSharing(false)}}>{selectedVisibility?<form className="stack" onSubmit={e=>{
       const f=dataOf(e)
