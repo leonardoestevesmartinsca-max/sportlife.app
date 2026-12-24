@@ -20,13 +20,15 @@ export type Recipe = {
   category: string
   duration: string
   icon: string
+  image?:string
+  thumbnail?:string
   portions: number
   items: [string, number][]
   steps: string[]
 }
 export type NutritionCatalog = {
   recipes: Recipe[]
-  foods: Record<string,{label:string;kcal:number;protein:number;carbs:number;fat:number}>
+  foods: Record<string,{label:string;kcal?:number;protein?:number;carbs?:number;fat?:number}>
 }
 export type TrainingCatalog = {plans:TrainingPlan[]}
 

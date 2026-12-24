@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Activity, Bookmark, CalendarDays, Check, Minus, Pause, Play, Plus, ShoppingBasket, Timer, Trash2, Utensils } from 'lucide-react'
+import { Activity, Bookmark, CalendarDays, Check, Filter, Minus, Pause, Play, Plus, ShoppingBasket, Timer, Trash2, Utensils } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { offsetDay, totalNutrients } from './domain.mjs'
 import { number, routines, uid, type MealPlan, type ScheduleItem, type ShoppingItem } from './model'
@@ -8,7 +8,25 @@ import { useSport } from './store'
 import { dataOf, Empty, Heading, Modal, PillTabs, SaveButton, Select, SportIcon } from './ui'
 
 import { usePremiumAccess, usePremiumCatalog, type NutritionCatalog, type Recipe, type TrainingCatalog, type TrainingPlan } from './premium'
-const categories = ['Todas','Emagrecimento','Ganho de massa','Alimentação saudável','Alta Proteína','Low Carb','Pré-treino','Vegetarianas','Rápidas']
+const legacyCategory:Record<string,string>={
+  'Emagrecimento':'Pratos principais','Ganho de massa':'Pratos principais','Alta Proteína':'Pratos principais',
+  'Alimentação saudável':'Café da manhã','Pré-treino':'Café da manhã','Rápidas':'Café da manhã',
+  'Low Carb':'Lanches','Vegetarianas':'Pratos principais',
+}
+const categoryFor=(recipe:Recipe)=>legacyCategory[recipe.category]||recipe.category
+const normalizeRecipe=(value:string)=>value.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR').trim()
+
+function RecipeImage({recipe,detail=false}:{recipe:Recipe;detail?:boolean}){
+  const [failed,setFailed]=useState(false)
+  const src=recipe.image||'recipes/'+recipe.id+'.webp'
+  const thumbnail=recipe.thumbnail||'recipes/'+recipe.id+'-320.webp'
+  const asset=(path:string)=>new URL(path,document.baseURI).href
+  return failed?<p className="recipe-image-failed" role="status">Foto indisponível.</p>:
+    <img className="recipe-photo" alt={recipe.title} src={asset(src)}
+      srcSet={detail?undefined:asset(thumbnail)+' 320w, '+asset(src)+' 640w'} sizes="(max-width: 600px) calc(100vw - 32px), 360px"
+      loading={detail?'eager':'lazy'} decoding="async" width={640} height={416} onError={()=>setFailed(true)}/>
+}
+
 function appendShopping(current: ShoppingItem[], foods:NutritionCatalog['foods'], rows: {food: string; grams: number; origin: 'Receita'|'Plano'}[]) {
   const merged = [...current]
   for (const row of rows) {
@@ -31,11 +49,12 @@ export function RecipesPage({foods,recipes}:NutritionCatalog) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState<Recipe | null>(null)
   const [portions, setPortions] = useState(1)
-  const rows = recipes.filter(r => (filter === 'Todas' || r.category === filter) && r.title.toLowerCase().includes(query.toLowerCase()))
+  const categories=['Todas',...[...new Set(recipes.map(categoryFor))].sort((a,b)=>a.localeCompare(b,'pt-BR'))]
+  const rows=recipes.filter(r=>(filter==='Todas'||categoryFor(r)===filter)&&normalizeRecipe(r.title).includes(normalizeRecipe(query)))
   return <><Heading title="Nutrição e receitas" subtitle="Receitas por categoria e porção" action={<div className="actions"><Link className="button secondary" to="/meal-plans"><Utensils size={18}/>Planos alimentares</Link><Link className="button secondary" to="/shopping-list"><ShoppingBasket size={18}/>Compras</Link></div>}/>
-    <div className="filter-row"><PillTabs label="Categorias" items={categories} value={filter} set={setFilter}/><input type="search" aria-label="Buscar receitas" placeholder="Buscar receitas" value={query} onChange={e => setQuery(e.target.value)}/></div>
-    {!rows.length ? <Empty icon={Utensils} title="Nenhuma receita encontrada"/> : <div className="card-grid">{rows.map(r => <article className="panel roomy" key={r.id}><div className="panel-heading"><span className="recipe-icon" aria-hidden="true">{r.icon}</span><SaveButton item={{type:'Receita',id:r.id}}/></div><span className="badge">{r.category}</span><h2>{r.title}</h2><p className="muted">{r.duration} · {r.portions} {r.portions === 1 ? 'porção' : 'porções'}</p><button className="button secondary" onClick={() => {setActive(r); setPortions(r.portions)}}>Ver receita</button></article>)}</div>}
-    {active && <Modal title={active.title} close={() => setActive(null)}><div className="stack compact"><div className="line-row"><span>Porções</span><div className="actions portion-control"><button type="button" className="icon-button" disabled={portions <= 1} onClick={() => setPortions(p => p - 1)} aria-label="Reduzir porções"><Minus size={17}/></button><strong>{portions}</strong><button type="button" className="icon-button" disabled={portions >= 24} onClick={() => setPortions(p => p + 1)} aria-label="Aumentar porções"><Plus size={17}/></button></div></div><h3>Ingredientes</h3>{active.items.map(([id, grams]) => <div className="line-row" key={id}><span>{foods[id].label}</span><strong>{number(grams * portions / active.portions, 1)} g</strong></div>)}<h3>Preparo</h3><ol>{active.steps.map(step => <li key={step}>{step}</li>)}</ol><h3>Nutrientes estimados por porção</h3><MacroList foods={foods} items={active.items} divisor={active.portions}/><div className="actions"><button className="button secondary" onClick={() => setActive(null)}>Fechar</button><button className="button primary" onClick={() => {change(s => ({...s, shopping: appendShopping(s.shopping,foods,active.items.map(([food,grams])=>({food,grams:grams * portions / active.portions,origin:'Receita'})))})); message('Ingredientes adicionados à lista.'); setActive(null)}}><ShoppingBasket size={17}/>Adicionar às compras</button></div></div></Modal>}
+    <div className="recipe-filters"><label className="recipe-filter"><Filter size={18} aria-hidden="true"/><Select aria-label="Filtrar receitas" value={filter} onChange={e=>setFilter(e.target.value)}>{categories.map(category=><option key={category}>{category}</option>)}</Select></label><input type="search" aria-label="Buscar receitas" placeholder="Buscar receitas" value={query} onChange={e=>setQuery(e.target.value)}/></div>
+    {!rows.length ? <Empty icon={Utensils} title="Nenhuma receita encontrada"/> : <div className="card-grid">{rows.map(r => <article className="panel recipe-card" key={r.id}><RecipeImage recipe={r}/><div className="roomy stack compact"><div className="panel-heading"><span className="badge">{categoryFor(r)}</span><SaveButton item={{type:'Receita',id:r.id}}/></div><h2>{r.title}</h2><p className="muted">{r.duration} · {r.portions} {r.portions === 1 ? 'porção' : 'porções'}</p><button className="button secondary" onClick={() => {setActive(r); setPortions(r.portions)}}>Ver receita</button></div></article>)}</div>}
+    {active && <Modal title={active.title} close={() => setActive(null)}><div className="stack compact"><RecipeImage key={active.id} recipe={active} detail/><p className="muted">{categoryFor(active)} · {active.duration} · Rende {active.portions} {active.portions===1?'porção':'porções'}</p><div className="line-row"><span>Porções</span><div className="actions portion-control"><button type="button" className="icon-button" disabled={portions <= 1} onClick={() => setPortions(p => p - 1)} aria-label="Reduzir porções"><Minus size={17}/></button><strong>{portions}</strong><button type="button" className="icon-button" disabled={portions >= 24} onClick={() => setPortions(p => p + 1)} aria-label="Aumentar porções"><Plus size={17}/></button></div></div><h3>Ingredientes</h3>{active.items.map(([id, grams]) => <div className="line-row" key={id}><span>{foods[id].label}</span><strong>{number(grams * portions / active.portions, 1)} g</strong></div>)}<h3>Preparo</h3><ol>{active.steps.map(step => <li key={step}>{step}</li>)}</ol>{active.items.every(([id])=>foods[id]?.kcal!==undefined)&&<><h3>Nutrientes estimados por porção</h3><MacroList foods={foods} items={active.items} divisor={active.portions}/></>}<div className="actions"><button className="button secondary" onClick={() => setActive(null)}>Fechar</button><button className="button primary" onClick={() => {change(s => ({...s, shopping: appendShopping(s.shopping,foods,active.items.map(([food,grams])=>({food,grams:grams * portions / active.portions,origin:'Receita'})))})); message('Ingredientes adicionados à lista.'); setActive(null)}}><ShoppingBasket size={17}/>Adicionar às compras</button></div></div></Modal>}
   </>
 }
 
