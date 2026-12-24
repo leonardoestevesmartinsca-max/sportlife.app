@@ -898,3 +898,10 @@ dialog .recipe-photo{border-radius:.65rem}
   .workout-row>span:last-child{white-space:normal}
   .favorite-sport .sport-choice strong{overflow-wrap:anywhere}
 }
+
+.stat>div{min-width:0;overflow-wrap:anywhere}
+.stat strong,.stat small{white-space:normal}
+@media (orientation:landscape) and (max-height:500px) and (pointer:coarse){
+  .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dashboard-top,.dashboard-lower{grid-template-columns:minmax(0,1fr)}
+}
