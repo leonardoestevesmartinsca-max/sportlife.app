@@ -1,7 +1,7 @@
 const scope = self.registration.scope
 const prefix = 'sportlife-pages:' + scope + ':'
-const cacheName = prefix + '88c0cf8cec3f981c'
-const shellFiles = ["index.html","manifest.webmanifest","assets/app-icon-180.png","assets/app-icon-192.png","assets/app-icon-512.png","assets/app-icon-maskable-512.png","assets/body-map.webp","assets/esm-dGkPMyNZ.js","assets/favicon-128.png","assets/favicon-16.png","assets/favicon-256.png","assets/favicon-32.png","assets/favicon-48.png","assets/favicon-512.png","assets/favicon-64.png","assets/firebase-premium-Ccgy5T3r.js","assets/firebase-session-3sm2yE_8.js","assets/index-Bhr_6woj.css","assets/index-BoOgmdRL.js","assets/inter.woff2","assets/logo.svg","assets/maplibre-gl-worker-BZdkatZW.mjs","assets/route.webp","assets/runner.webp","assets/satellite-map-BVCuHw7o.js","assets/satellite-map-qvkd0SPb.css","assets/testing-catalog-BMkHXGLZ.js"]
+const cacheName = prefix + '19f6e0b7b6a62f97'
+const shellFiles = ["index.html","manifest.webmanifest","assets/app-icon-180.png","assets/app-icon-192.png","assets/app-icon-512.png","assets/app-icon-maskable-512.png","assets/body-map.webp","assets/esm-RPkGijXH.js","assets/favicon-128.png","assets/favicon-16.png","assets/favicon-256.png","assets/favicon-32.png","assets/favicon-48.png","assets/favicon-512.png","assets/favicon-64.png","assets/firebase-premium-E636NGHv.js","assets/firebase-session-CL0Obb6J.js","assets/index-CDCOf1QU.css","assets/index-DvkZDgl_.js","assets/inter.woff2","assets/logo.svg","assets/maplibre-gl-worker-BZdkatZW.mjs","assets/route.webp","assets/runner.webp","assets/satellite-map-DL6tGHzG.js","assets/satellite-map-qvkd0SPb.css","assets/testing-catalog-BFLC1K75.js"]
 const assets = new Set(shellFiles.map(file => new URL(file, scope).href))
 self.addEventListener('install', event => event.waitUntil(
   caches.open(cacheName).then(cache => cache.addAll([...assets]))
