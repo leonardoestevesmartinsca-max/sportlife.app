@@ -914,3 +914,11 @@ dialog .recipe-photo{border-radius:.65rem}
 .medal-art.locked{opacity:.52}
 .medal-detail .medal-art{width:6rem;margin-inline:auto}
 .athlete-earned .medal-art{margin-inline:auto}
+
+dialog.medal-rule-dialog {width:min(calc(100% - 1.5rem),25rem);max-height:calc(100dvh - 2rem);margin:auto}
+.medal-rule-card .caption-icon {align-items:center}
+.medal-rule-card .medal-art {width:3rem;flex:none}
+.medal-rule-status {display:flex;align-items:center;gap:.35rem;margin-top:.25rem;color:hsl(var(--foreground-soft))}
+.medal-rule-card progress {width:100%;accent-color:hsl(var(--primary))}
+.medal-rule-card p,.medal-rule-card h3 {margin:0;overflow-wrap:anywhere}
+section.athlete-medal-summary {cursor:default}

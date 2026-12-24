@@ -3,7 +3,7 @@ import {ageOn} from './athlete-progress-data'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {ArrowLeft,ChartNoAxesColumn,Award,Camera,ChevronRight,Crown,LogOut,Pencil,Save,Settings,Trophy,X} from 'lucide-react'
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom'
-import {MedalArt,MedalCollection,medalsFor} from './medal-art'
+import {MedalButton,MedalCollection,MedalRuleCard,medalsFor,type Medal} from './medal-art'
 import {ProfileAvatar} from './profile-photo'
 import {compressedPhoto,photoAccept} from './image-upload'
 import {km,shortDate,type Workout} from './model'
@@ -71,6 +71,7 @@ function OwnProfile(){
   const [birthDraft,setBirthDraft]=useState<string>()
   const [bio,setBio]=useState<string>()
   const [board,setBoard]=useState(false)
+  const [medal,setMedal]=useState<Medal>()
   const [sharing,setSharing]=useState(false)
   const [selectedVisibility,setSelectedVisibility]=useState<{photo:boolean;age:boolean;club:string}>()
   const [reload,setReload]=useState(0)
@@ -138,9 +139,11 @@ function OwnProfile(){
     <div className="athlete-numbers">{[['Treinos',state.workouts.length],['Seguidores',counts?.followers??'—'],['Seguindo',counts?(counts.partial?'≥':'')+counts.following:community?'—':state.following.length]].map(([title,value])=><div className="panel" key={title}><strong>{value}</strong><small>{title}</small></div>)}</div>
     <Link className="button primary" to="/profile?view=progress"><ChartNoAxesColumn size={18}/>Ver meu progresso</Link>
     <section className="panel roomy stack"><h2>Dados físicos</h2><div className="athlete-numbers">{[['Peso (kg)',settings.profileWeightKg??'—'],['Altura (m)',settings.height_cm?(settings.height_cm/100).toLocaleString('pt-BR',{minimumFractionDigits:2}):'—'],['Idade',age===undefined?'—':age+' anos']].map(([title,value])=><div key={title}><strong>{value}</strong><small>{title}</small></div>)}</div>{!birth&&<small>Use Editar para adicionar sua data de nascimento.</small>}</section>
-    <button className="panel roomy athlete-medal-summary" onClick={()=>setBoard(true)}><span><Trophy size={20}/> <strong>Medalhas · {achieved.length}/{total}</strong><small>Ver todas <ChevronRight size={14}/></small></span>
-      {achieved.length?<span className="athlete-earned">{achieved.slice(0,5).map(m=><span key={m.id}><MedalArt medal={m}/>{m.sport} · {m.n} {m.unit}</span>)}</span>:<span>Nenhuma medalha ainda. Treine para conquistar a primeira!</span>}
-    </button>
+    <section className="panel roomy athlete-medal-summary">
+      <div className="panel-heading"><h2><Trophy size={20}/> Medalhas · {achieved.length}/{total}</h2><button className="text-button" onClick={()=>setBoard(true)}>Ver todas <ChevronRight size={14}/></button></div>
+      {achieved.length?<div className="athlete-earned">{achieved.slice(0,5).map(m=><MedalButton key={m.id} medal={m} onOpen={setMedal} showSport/>)}</div>:<p>Nenhuma medalha ainda. Treine para conquistar a primeira!</p>}
+    </section>
+    {medal&&<MedalRuleCard medal={medal} close={()=>setMedal(undefined)}/>}
     {totals.size>0&&<section className="panel roomy stack"><h2>Km por modalidade</h2>{[...totals].sort((a,b)=>b[1].meters-a[1].meters).map(([sport,t])=><div className="line-row" key={sport}><span><SportIcon sport={sport}/>{sport}</span><span><strong>{km(t.meters)} km</strong><small>{t.count} {t.count===1?'treino':'treinos'} · {Math.floor(t.seconds/60)} min</small></span></div>)}</section>}
     <section className="panel roomy stack"><h2>Atividades recentes</h2>{state.workouts.length?[...state.workouts].sort((a,b)=>completed(b).localeCompare(completed(a))).slice(0,5).map(w=><div className="line-row" key={w.id}><span><SportIcon sport={w.sport}/><span>{w.sport}<small>{shortDate(w.date)}</small></span></span><span><strong>{km(w.distance)} km</strong><small>{duration(w.seconds)}</small></span></div>):<p className="muted">Nenhuma atividade registrada.</p>}</section>
     <section className="panel roomy stack athlete-plan"><h2><Crown size={21}/> {pagesOpenTesting?'Recursos Premium em teste':'SportLife Premium'}</h2><p>{pagesOpenTesting?'Planos de treino, alimentação e histórico completo estão liberados durante os testes.':'Planos de treino, alimentação e histórico completo.'}</p><Link className="button primary" to="/subscription">Ver planos</Link></section>

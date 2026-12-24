@@ -27,3 +27,13 @@ it('covers complete draft calendars and 12 distinct exercise drafts',()=>{
   }
   expect(new Set(exerciseDrafts.map(e=>e.id)).size).toBe(12)
 })
+
+it('conta natação manual uma vez e ignora atividades em revisão',()=>{
+  const swim:Workout={id:'swim',title:'Piscina',sport:'Natação',date:'2026-12-24T12:00:00Z',seconds:1200,distance:1000,quality:'manual',ascent:null,points:[],splits:[]}
+  const review={...swim,id:'review',distance:99990,quality:'review' as const}
+  const marks=medalsFor([swim,swim,review]).filter(g=>g.group.startsWith('Natação'))
+  expect(marks.map(g=>g.value)).toEqual([1,1,20])
+  expect(marks.map(g=>g.medals.filter(m=>m.date).length)).toEqual([1,1,1])
+  expect(medalsFor([{...swim,sport:'Corrida'}]).flatMap(g=>g.medals).some(m=>m.date)).toBe(false)
+  expect(medalsFor([{...swim,distance:0}]).find(g=>g.group==='Natação · Distância acumulada')?.value).toBe(0)
+})

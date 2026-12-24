@@ -4,7 +4,7 @@ O build usa React, TypeScript, Vite e HashRouter no GitHub Pages. Firebase Authe
 
 ## Medalhas
 
-A fonte original da arte é src/medal-art.tsx. Os vetores usam moldura, modalidade, símbolo do critério e valor distintos. O total é 203 marcos: 12 modalidades, 7 de frequência e 7 de tempo para cada, mais 7 de distância para cada uma das 5 modalidades que a registram. O ID visual usa o índice original estável da modalidade, o critério e o limiar. O app preserva a fórmula existente e apura a data pelo primeiro cruzamento do limiar nos treinos elegíveis, em ordem cronológica. Nenhuma medalha foi recalculada no banco.
+A fonte original da arte é src/medal-art.tsx. Os vetores usam moldura, modalidade, símbolo do critério e valor distintos. O total é 203 marcos: 12 modalidades, 7 de frequência e 7 de tempo para cada, mais 7 de distância para cada uma das 5 modalidades que a registram. O ID visual usa o índice original estável da modalidade, o critério e o limiar. Os limiares existentes permanecem. Para as quatro modalidades com gravação por GPS, somente treinos verificados contam. Nas demais, registros manuais concluídos com tempo positivo também contam, inclusive Natação. Frequência soma treinos únicos por ID, distância soma os metros registrados e tempo soma os segundos ativos. Atividades em revisão e sessões da Agenda não são elegíveis. O app apura a data pelo primeiro cruzamento do limiar nos treinos elegíveis, em ordem cronológica. Nenhuma medalha foi recalculada no banco.
 
 ## Homologação esportiva
 
