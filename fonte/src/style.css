@@ -759,11 +759,12 @@ summary {cursor:pointer;color:hsl(var(--foreground));font-size:.875rem;padding:9
 .gps-setup-actions .button:focus-visible {outline:3px solid currentColor;outline-offset:2px}
 @media(max-width:420px) and (min-height:520px) {.gps-setup-actions {grid-template-columns:1fr;gap:8px}}
 .gps-setup .gps-dock {position:sticky;bottom:0;z-index:2}
-.recorder-back:not(:focus-visible) {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.recorder-back:focus-visible {background:var(--background);color:inherit;padding:.75rem}
+.gps-setup .recorder-back {margin-inline-end:auto;flex:none}
+.gps-setup .satellite-heading {justify-content:space-between}
+
 
 .feed-stream {max-width: 680px; margin: 0 auto 24px; color: #fff}
-.feed-publication {padding:16px; border-bottom:1px solid var(--border); background:#0a0a0a; min-width:0}
+.feed-publication {padding:16px; border:1px solid hsl(var(--border)); border-radius:14px; background:hsl(var(--card)); min-width:0}
 .feed-author,.feed-person,.feed-actions {display:flex; align-items:center; gap:10px}
 .feed-author .avatar {width:42px; height:42px; flex:none}
 .feed-author-name {flex:1; min-width:0; overflow-wrap:anywhere}
@@ -879,3 +880,21 @@ dialog.athlete-medal-sheet{max-height:90dvh;margin:auto auto 0;width:min(100%,42
 .recipe-card h2{margin-block:0;overflow-wrap:anywhere}
 .recipe-card .roomy{height:auto}
 dialog .recipe-photo{border-radius:.65rem}
+
+
+/* Compact layouts and long labels in athlete-generated content. */
+.panel-heading>div,.caption-icon>div,.workout-row>span{min-width:0;overflow-wrap:anywhere}
+.feed-publication .shared-workout{margin-block:.75rem;min-width:0}
+.feed-publication .shared-workout>.modality-icon{flex:none}
+.athlete-profile .line-row{column-gap:.75rem;row-gap:.35rem}
+.recipe-card .panel-heading{gap:.5rem}
+.recipe-card .badge{max-width:100%;white-space:normal}
+.recipe-card .icon-button{flex:none}
+@media(max-width:600px){
+  .feed-publication{padding:.85rem}
+  .feed-author{flex-wrap:wrap}
+  .feed-author-name{flex:1 1 48%;min-width:0}
+  .feed-author .button{max-width:100%;white-space:normal}
+  .workout-row>span:last-child{white-space:normal}
+  .favorite-sport .sport-choice strong{overflow-wrap:anywhere}
+}

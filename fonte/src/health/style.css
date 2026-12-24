@@ -29,9 +29,9 @@
 .health-today-grid,.health-history-grid {display:grid;gap:var(--health-space)}
 .health-today-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
 .health-history-grid {grid-template-columns:minmax(0,1fr)}
-.health-tile .panel-heading {flex-wrap:wrap;row-gap:2px}
-.health-tile .caption-icon {flex:1 0 auto;max-width:100%}
-.health-tile .text-button {margin-inline-start:auto}
+.health-tile .panel-heading {flex-wrap:wrap;gap:8px 12px}
+.health-tile .caption-icon {flex:1 1 9rem;min-width:0;max-width:100%}
+.health-tile .text-button {margin-inline-start:auto;min-height:var(--touch-target)}
 .health-big {font-size:clamp(1.15rem,2.6vw,1.65rem);font-weight:800;letter-spacing:-.045em;margin:8px 0 2px}
 .health-tile-detail,.health-history-grid>.panel>p {font-size:.86rem}
 .health-consent-short {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}

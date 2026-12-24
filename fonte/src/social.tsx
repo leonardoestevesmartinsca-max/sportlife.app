@@ -98,7 +98,7 @@ function memberCount(total:number) {
 
 export function ClubsPage() {
   const {change, message,community} = useSport()
-  const {clubs,error,shared}=useClubs()
+  const {clubs,error,shared,loading,reload}=useClubs()
   const [busy,setBusy]=useState(false)
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
@@ -139,9 +139,9 @@ export function ClubsPage() {
     navigate(`/clubs/${newClub.id}`)
   }
   return <><Heading title="Clubes" subtitle="Busque grupos por nome, modalidade ou cidade." action={<button className="button primary" onClick={() => setCreate(true)}><Plus size={18}/>Criar clube</button>}/><div className="filter-row"><PillTabs items={['Descobrir','Meus clubes']} value={tab} set={setTab} label="Filtro de clubes"/><label className="search-field"><Search size={17}/><input type="search" aria-label="Buscar clubes" value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar clubes"/></label></div>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{error} <button className="text-button" onClick={reload}>Tentar novamente</button></p>}
     <ClubsRanking clubs={community?shared:clubs}/>
-    {!results.length ? <Empty icon={UsersRound} title="Nenhum clube encontrado"/> : <div className="card-grid">{results.map(club => <article className="panel club-card" key={club.id}>{club.image ? <img loading="lazy" decoding="async" src={club.image} alt="Atividade de corrida ao ar livre"/> : <div className={`club-banner ${club.sport === 'Ciclismo' ? 'violet' : 'blue'}`}><SportIcon sport={club.sport} size={38}/></div>}<div className="roomy"><div className="panel-heading"><span className="badge">{club.sport}</span><SaveButton item={{type:'Clube',id:club.id}}/></div><h2><Link className="club-card-link" to={`/clubs/${club.id}`}>{club.name}</Link></h2><p className="muted">{club.city || 'Local a combinar'}</p><p>{club.description}</p><div className="line-row"><span><UsersRound size={16}/> {memberCount(club.members + (club.joined ? 1 : 0))}</span><span>{club.closed ? 'Fechado' : 'Público'}</span></div></div></article>)}</div>}
+    {!results.length ? (loading?<p role="status">Carregando clubes…</p>:!error&&<Empty icon={UsersRound} title="Nenhum clube encontrado"/>) : <div className="card-grid">{results.map(club => <article className="panel club-card" key={club.id}>{club.image ? <img loading="lazy" decoding="async" src={club.image} alt="Atividade de corrida ao ar livre"/> : <div className={`club-banner ${club.sport === 'Ciclismo' ? 'violet' : 'blue'}`}><SportIcon sport={club.sport} size={38}/></div>}<div className="roomy"><div className="panel-heading"><span className="badge">{club.sport}</span><SaveButton item={{type:'Clube',id:club.id}}/></div><h2><Link className="club-card-link" to={`/clubs/${club.id}`}>{club.name}</Link></h2><p className="muted">{club.city || 'Local a combinar'}</p><p>{club.description}</p><div className="line-row"><span><UsersRound size={16}/> {memberCount(club.members + (club.joined ? 1 : 0))}</span><span>{club.closed ? 'Fechado' : 'Público'}</span></div></div></article>)}</div>}
     {create && <Modal title="Criar clube" close={() => setCreate(false)}><form className="stack" onSubmit={submit}><label>Nome<input name="name" maxLength={70} required/></label><div className="form-grid"><label>Modalidade<Select name="sport"><option>Todos os esportes</option>{sports.map(s => <option key={s}>{s}</option>)}</Select></label><label>Visibilidade<Select name="privacy"><option>Público</option><option>Fechado</option></Select></label></div><div className="form-grid"><label>Estado<Select required value={uf} onChange={e=>setUf(e.target.value)}><option value="">Escolher UF</option>{[...new Set(Object.values(cities).map(c=>c[1]))].sort().map(s=><option key={s}>{s}</option>)}</Select></label><label>Município<Select key={uf} required name="city" defaultValue=""><option value="">Escolher cidade</option>{Object.entries(cities).filter(([,c])=>c[1]===uf).sort((a,b)=>a[1][0].localeCompare(b[1][0],'pt-BR')).map(([id,c])=><option key={id} value={id}>{c[0]}</option>)}</Select></label></div>{cityError&&<p role="alert">Lista de municípios indisponível. Reabra o formulário.</p>}<label>Foto de capa<input name="banner" type="file" accept={photoAccept}/></label><label>Descrição<textarea name="description" maxLength={280} required/></label><div className="actions"><button className="button secondary" type="button" onClick={() => setCreate(false)}>Cancelar</button><button disabled={busy} className="button primary">Criar clube</button></div></form></Modal>}
   </>
 }
@@ -153,10 +153,11 @@ export function ClubDetail() {
   const [config,setConfig]=useState('')
   const [draftVersion,setDraftVersion]=useState(0)
   const [eventModal, setEventModal] = useState(false)
-  const {clubs,shared,error}=useClubs()
+  const {clubs,shared,error,loading,reload}=useClubs()
   const remote=shared.some(c=>c.id===id)
   const club = clubs.find(c => c.id === id)
-  if(error && !club)return <p role="alert">{error}</p>
+  if(error&&!club)return <div role="alert">{error} <button className="button secondary" onClick={reload}>Tentar novamente</button></div>
+  if(loading&&!club)return <p role="status">Carregando clube…</p>
   if (!club) return <Empty icon={Shield} title="Clube indisponível" action={<Link className="button secondary" to="/clubs">Voltar aos clubes</Link>}/>
   const member = Boolean(club.joined || club.mine)
   const posts = state.posts.filter(post => post.club === club.id && !state.blocked.includes(post.author))

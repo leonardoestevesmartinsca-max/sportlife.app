@@ -2,7 +2,7 @@ import {readJournal,persistJournal,removeJournal} from './workout-journal'
 import { PublishForm } from './sharing'
 import {favorite} from './favorite-sport'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Clock3, Crosshair, Flag, MapPin, Pause, Play, RotateCcw, Route, Timer, Trash2, TrendingUp } from 'lucide-react'
+import { Activity, ArrowLeft, Clock3, Crosshair, Flag, MapPin, Pause, Play, RotateCcw, Route, Timer, Trash2, TrendingUp } from 'lucide-react'
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom'
 import { activeCalories, bestContinuous, isProfileWeight, measure, offsetDay, pace, routeCoordinates, sportEstimatesCalories, sports, sportSupportsGps, sportTracksDistance, validFix } from './domain.mjs'
 import { formatClock, km, number, shortDate, shortTime, uid, workoutDay, type Point, type Sport, type Workout } from './model'
@@ -475,7 +475,7 @@ export function WorkoutPage({account}: {account?: Pick<AccountProfile, 'user_id'
         : locatingPreview ? 'Buscando sua localização…'
         : previewError || (permission !== 'granted' ? 'Use o botão de localização para centralizar o mapa.' : undefined),
       header: <>
-        <button className="recorder-back" type="button" onClick={()=>window.history.state?.idx>0?navigate(-1):navigate(accountId?'/account':'/')}>Voltar</button>
+        <button className="icon-button recorder-back" aria-label="Voltar" type="button" onClick={()=>window.history.state?.idx>0?navigate(-1):navigate(accountId?'/account':'/')}><ArrowLeft size={22} aria-hidden="true"/></button>
         <h1 className="sr-only" id="gps-setup-title">Gravar atividade</h1>
         {canRecordRoute && gpsSupported && permission !== 'denied' && !locatingPreview && (permission !== 'granted' || previewError) &&
           <button className="icon-button" type="button" aria-label="Centralizar na minha localização"

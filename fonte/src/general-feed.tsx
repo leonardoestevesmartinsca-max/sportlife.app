@@ -1,10 +1,10 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
-import {Activity,MoreHorizontal,Heart,LockKeyhole} from 'lucide-react'
+import {MoreHorizontal,Heart,LockKeyhole} from 'lucide-react'
 import {useSport} from './store'
 import {type Post} from './model'
 import {WorkoutFeedMetrics} from './workout-feed-metrics'
 import {useSearchParams,Link} from 'react-router-dom'
-import {SaveButton,Modal} from './ui'
+import {SaveButton,Modal,SportIcon} from './ui'
 import {feedCollections,type community,type FeedEntry} from './cloud-social'
 
 type Service=ReturnType<typeof community>
@@ -93,7 +93,7 @@ function Publication({row,author,follow,service,remove,block}:{row:Row,author:Au
       <details className="feed-menu"><summary aria-label="Opções da publicação"><MoreHorizontal/></summary><div>{remove&&!row.activity&&<button onClick={()=>setEdit(row.text)}>Editar texto</button>}{remove&&<button onClick={remove}>Excluir</button>}{block&&<button onClick={block}>Bloquear atleta</button>}</div></details>
     </div>
     {row.text&&<p className="feed-text">{pieces(!expanded&&row.text.length>240?row.text.slice(0,240)+"…":row.text).map((part,i)=>part.startsWith("#")?<Link key={i} to={"/community?tag="+encodeURIComponent(part)}>{part}</Link>:/^https?:\/\//i.test(part)?<a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a>:part)}{row.text.length>240&&<button className="text-button" onClick={()=>setExpanded(!expanded)}>{expanded?"Ver menos":"Ver mais"}</button>}{row.edited&&<small> · editado</small>}</p>}
-    {row.activity&&<div className="shared-workout"><Activity aria-hidden="true"/><span>
+    {row.activity&&<div className="shared-workout"><SportIcon sport={row.activity.sport}/><span>
       <strong>{row.activity.sport}</strong>
     </span><WorkoutFeedMetrics workout={row.activity} route={Boolean(row.activity.trace)}/>{row.activity.trace&&<svg viewBox="0 0 320 320" width="88" height="88" role="img" aria-label="Traçado do treino"><path d={row.activity.trace} stroke="currentColor" strokeWidth="5" fill="none"/></svg>}</div>}
     {row.image&&<button className="feed-photo" onClick={()=>setPhoto(true)} aria-label="Ver foto da publicação"><img alt="Foto da publicação" loading="lazy" decoding="async" src={row.image}/></button>}

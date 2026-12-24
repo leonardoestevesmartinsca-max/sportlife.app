@@ -1,0 +1,1 @@
+import{c as e,n as t,u as n}from"./index-BKDZXc1i.js";import{n as r}from"./esm-4TpOEvfm.js";async function i(){let i=r().currentUser;if(!i)return!1;let a=await t(e(n(),`sportlife_entitlements`,i.uid));return a.exists()&&a.get(`active`)===!0&&a.get(`expiresAt`)?.toMillis()>Date.now()}export{i as access};

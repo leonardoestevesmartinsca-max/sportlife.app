@@ -15,12 +15,15 @@ export function useClubs(){
   const {state,community}=useSport()
   const [shared,update]=useState<Club[]>([])
   const [error,setError]=useState('')
+  const [loaded,setLoaded]=useState(false)
+  const [retry,setRetry]=useState(0)
   useEffect(()=>community?.watchClubs(rows=>{
     update(rows.map(row=>({...row,members:row.count-(row.joined?1:0)})))
     setError('')
-  },()=>setError(problem)),[community])
+    setLoaded(true)
+  },()=>{setError(problem);setLoaded(true)}),[community,retry])
   // Older clubs were stored in private documents. Never migrate their details publicly.
-  return {clubs:[...shared,...state.clubs.filter(c=>!shared.some(row=>row.id===c.id))],error,shared}
+  return {clubs:[...shared,...state.clubs.filter(c=>!shared.some(row=>row.id===c.id))],error,shared,loading:!!community&&!loaded,reload:()=>{setLoaded(false);setError('');setRetry(n=>n+1)}}
 }
 
 function Board({rows,title,unit}:{rows:{id:string;rank:number;name:string;score:number}[];title:string;unit:string}){
