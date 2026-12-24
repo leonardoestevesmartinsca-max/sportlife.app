@@ -1,3 +1,4 @@
+import {MedalCollection,medalsFor} from './medal-art'
 import {Region} from './region'
 import { FavoriteSport, favorite } from './favorite-sport'
 import { clearProfilePhoto, ProfilePhotoEditor } from './profile-photo'
@@ -64,26 +65,12 @@ export function GoalsPage() {
   </>
 }
 
-export function medalsFor(workouts: Workout[]) {
-  return sports.flatMap(sport => {
-    const tracksDistance = sportTracksDistance(sport)
-    const valid = workouts.filter(w => w.sport === sport && (w.quality === 'verified' || (!tracksDistance && w.quality === 'manual')))
-    const distance = valid.reduce((v,w) => v + w.distance, 0) / 1000
-    const time = valid.reduce((v,w) => v + w.seconds, 0) / 60
-    return [
-      {group: `${sport} · Frequência`, value: valid.length, unit: 'treinos', levels: [1, 3, 5, 10, 20, 35, 50]},
-      ...(tracksDistance ? [{group: `${sport} · Distância acumulada`, value: distance, unit: 'km', levels: [1, 5, 10, 25, 50, 75, 100]}] : []),
-      {group: `${sport} · Tempo acumulado`, value: time, unit: 'min', levels: [15, 30, 60, 90, 120, 300, 600]},
-    ]
-  })
-}
-
 export function MedalsPage() {
   const {state} = useSport()
   const groups = medalsFor(state.workouts)
   const unlocked = groups.reduce((count, g) => count + g.levels.filter(l => l <= g.value).length, 0)
   const total = groups.reduce((count, group) => count + group.levels.length, 0)
-  return <><Heading title="Medalhas" subtitle={`${unlocked} de ${total} medalhas conquistadas`} action={<Link className="button secondary" to="/goals">Minhas metas</Link>}/><div className="card-grid">{groups.map(g => <section className="panel roomy" key={g.group}><h2>{g.group}</h2><div className="medal-list">{g.levels.map(n => <div key={n} className={g.value >= n ? 'unlocked' : ''}><Award size={24}/><small>{n} {g.unit}</small><span className="sr-only">{g.value >= n ? 'Desbloqueada' : 'Bloqueada'}</span></div>)}</div></section>)}</div></>
+  return <><Heading title="Medalhas" subtitle={`${unlocked} de ${total} medalhas conquistadas`} action={<Link className="button secondary" to="/goals">Minhas metas</Link>}/><MedalCollection groups={groups}/></>
 }
 
 export {ProfilePage} from './athlete-profile'

@@ -1,5 +1,7 @@
+import {ExerciseVideo} from './exercise-video'
+import {exerciseDrafts} from './exercise-library'
 import {ExerciseIcon} from './sport-icons'
-import { useEffect, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { Bookmark, CalendarDays, Check, Filter, Minus, Pause, Play, Plus, ShoppingBasket, Timer, Trash2, Utensils } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { offsetDay, totalNutrients } from './domain.mjs'
@@ -93,6 +95,7 @@ export function ShoppingPage() {
   </>
 }
 
+const TrainingHomologation=import.meta.env.DEV?lazy(()=>import('./training-homologation').then(m=>({default:m.TrainingHomologation}))):null
 export function TrainingPage({plans}:TrainingCatalog) {
   const {message} = useSport()
   const {state,items,today,createItems} = useSchedule()
@@ -132,6 +135,7 @@ export function TrainingPage({plans}:TrainingCatalog) {
       <div className="line-row"><span>{plan.sport}</span><strong>{plan.sessions.length} sessões</strong></div>
       <button className="button secondary" onClick={()=>{setError('');setModal(plan)}}>Ver sessões</button>
     </article>)}</div>
+    {TrainingHomologation&&<Suspense fallback={<p role="status">Carregando homologação…</p>}><TrainingHomologation/></Suspense>}
     {modal && <Modal title={modal.title} close={()=>{if(!busy)setModal(null)}}>
       <div className="stack compact">{modal.sessions.map(([offset,title,minutes])=>
         <div key={offset} className="line-row"><span>Dia {offset+1} · {title}</span><strong>{minutes} min</strong></div>)}</div>
@@ -167,7 +171,8 @@ export function StretchingPage() {
   function chooseRoutine(r: typeof routines[number]) {setRoutine(r);select(0,r);setDone(false)}
   function select(i:number,r=routine) { if(!r)return;setUntil(0);setIndex(i);setSeconds(r.exercises[i].seconds) }
   return <><Heading title="Alongamento" subtitle="Rotinas de aquecimento e alongamento após o treino"/><div className="card-grid">{routines.map(r=><article className="panel roomy" key={r.id}><div className="panel-heading"><ExerciseIcon area={r.id==='st1'?'Aquecimento':'Alongamento'}/><SaveButton item={{type:'Alongamento',id:r.id}}/></div><h2>{r.name}</h2><p className="muted">{r.description}</p><p>{r.exercises.length} exercícios</p><button className="button secondary" onClick={()=>chooseRoutine(r)}>Abrir rotina</button></article>)}</div>
-    {routine && exercise && <Modal title={routine.name} close={() => {setUntil(0);setRoutine(null)}}>{done ? <div className="stack"><p>Rotina concluída.</p><button className="button primary" onClick={()=>setRoutine(null)}><Check size={17}/>Fechar</button></div>:<div className="stack"><div className="panel-heading"><span className="badge">{exercise.area}</span><span className="muted">Exercício {index+1} de {routine.exercises.length}</span></div><h3 className="caption-icon"><ExerciseIcon area={exercise.area}/>{exercise.name}</h3><p>{exercise.instruction}</p><p className="muted">Interrompa o movimento se sentir dor.</p><div className="rest-clock"><Timer size={27}/> {seconds}s</div><div className="actions"><button className="button secondary" disabled={!index} onClick={()=>select(index-1)}>Anterior</button><button className="button secondary" disabled={!seconds} onClick={()=>until?setUntil(0):setUntil(Date.now()+seconds*1000)}>{until?<Pause size={17}/>:<Play size={17}/>} {until?'Pausar':'Começar'}</button><button className="button primary" onClick={()=>{if(index+1===routine.exercises.length){setUntil(0);setDone(true)}else select(index+1)}}>{index+1===routine.exercises.length?'Concluir':'Próximo'}</button></div></div>}</Modal>}
+    {import.meta.env.DEV&&<section className="panel roomy stack"><h2>Exercícios em homologação</h2><p>Rascunhos aguardando validação profissional.</p>{exerciseDrafts.map(e=><details key={e.id}><summary>{e.name}</summary><p>{e.objective} · {e.area} · {e.level} · {e.reps}</p><p>{e.instruction}</p><p>Evite: {e.mistake}</p><p>Adaptação: {e.adaptation}</p><p>Não execute se houver: {e.avoid}</p></details>)}</section>}
+    {routine && exercise && <Modal title={routine.name} close={() => {setUntil(0);setRoutine(null)}}>{done ? <div className="stack"><p>Rotina concluída.</p><button className="button primary" onClick={()=>setRoutine(null)}><Check size={17}/>Fechar</button></div>:<div className="stack"><div className="panel-heading"><span className="badge">{exercise.area}</span><span className="muted">Exercício {index+1} de {routine.exercises.length}</span></div><h3 className="caption-icon"><ExerciseIcon area={exercise.area}/>{exercise.name}</h3><p>{exercise.instruction}</p><ExerciseVideo key={routine.id+'-'+index} exerciseId={routine.id+'-'+(index+1)} title={exercise.name}/><p className="muted">Interrompa o movimento se sentir dor.</p><div className="rest-clock"><Timer size={27}/> {seconds}s</div><div className="actions"><button className="button secondary" disabled={!index} onClick={()=>select(index-1)}>Anterior</button><button className="button secondary" disabled={!seconds} onClick={()=>until?setUntil(0):setUntil(Date.now()+seconds*1000)}>{until?<Pause size={17}/>:<Play size={17}/>} {until?'Pausar':'Começar'}</button><button className="button primary" onClick={()=>{if(index+1===routine.exercises.length){setUntil(0);setDone(true)}else select(index+1)}}>{index+1===routine.exercises.length?'Concluir':'Próximo'}</button></div></div>}</Modal>}
   </>
 }
 
