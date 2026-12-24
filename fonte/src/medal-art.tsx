@@ -14,10 +14,12 @@ export function medalsFor(workouts:Workout[]){
   return sports.flatMap((sport,sportIndex)=>{
     const distance=sportTracksDistance(sport)
     const gps=sportSupportsGps(sport)
+    const minDistanceMetres=sport==='Corrida'||sport==='Caminhada'?1000:0
     const seen=new Set<string>()
     const rows=workouts.filter(w=>w.sport===sport&&
       (w.quality==='verified'||(!gps&&w.quality==='manual'))&&
-      Number.isFinite(w.seconds)&&w.seconds>0)
+      Number.isFinite(w.seconds)&&w.seconds>0&&
+      (!minDistanceMetres||(Number.isFinite(w.distance)&&w.distance>=minDistanceMetres)))
       .sort((a,b)=>(a.savedAt||a.date).localeCompare(b.savedAt||b.date)||a.id.localeCompare(b.id))
       .filter(w=>{if(seen.has(w.id))return false;seen.add(w.id);return true})
     return measures.filter(m=>m.key!=='distance'||distance).map(m=>{
@@ -32,7 +34,7 @@ export function medalsFor(workouts:Workout[]){
       }
       const group=sport+' · '+m.label
       return {group,value:value/divisor,unit:m.unit,levels:m.levels,medals:m.levels.map(n=>({
-        id:'sl-'+(sportIndex+1)+'-'+m.key+'-'+n,sport,group,measure:m.key,unit:m.unit,n,date:dates[n],value:value/divisor,gps,
+        id:'sl-'+(sportIndex+1)+'-'+m.key+'-'+n,sport,group,measure:m.key,unit:m.unit,n,date:dates[n],value:value/divisor,gps,minDistanceMetres,
       }))}
     })
   })
@@ -82,7 +84,7 @@ export function MedalRuleCard({medal,close}:{medal:Medal;close:()=>void}){
       <progress max={medal.n} value={Math.min(medal.n,medal.value)} aria-label="Progresso da medalha"/>
       <small>{medal.date?'Conquistada em '+shortDate(medal.date)+' de '+medal.date.slice(0,4):'Falta '+formatProgress(remaining,medal.unit)}</small>
       <h3>O que conta</h3>
-      <p>Treinos concluídos e salvos no histórico, na modalidade {medal.sport}. {medal.gps?'Use o GPS e conclua a gravação para que o treino seja verificado.':'Registros manuais desta modalidade também contam.'}</p>
+      <p>Treinos concluídos e salvos no histórico, na modalidade {medal.sport}. {medal.gps?'Use o GPS e conclua a gravação para que o treino seja verificado.':'Registros manuais desta modalidade também contam.'} {medal.minDistanceMetres>0&&'Cada treino precisa ter pelo menos '+number(medal.minDistanceMetres/1000)+' km para contar.'}</p>
       <p>{metric} Atividades em revisão e sessões que só foram planejadas não contam.</p>
     </div>
   </Modal>

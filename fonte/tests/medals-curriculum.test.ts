@@ -37,3 +37,13 @@ it('conta natação manual uma vez e ignora atividades em revisão',()=>{
   expect(medalsFor([{...swim,sport:'Corrida'}]).flatMap(g=>g.medals).some(m=>m.date)).toBe(false)
   expect(medalsFor([{...swim,distance:0}]).find(g=>g.group==='Natação · Distância acumulada')?.value).toBe(0)
 })
+
+it.each(['Corrida','Caminhada'] as const)('exige GPS verificado e pelo menos 1 km em cada treino de %s',sport=>{
+  const workout:Workout={id:'valid',title:'Teste',sport,date:'2026-12-24T12:00:00Z',seconds:1200,distance:1000,quality:'verified',ascent:null,points:[],splits:[]}
+  const short={...workout,id:'short',distance:999}
+  const shortTwo={...short,id:'short-two'}
+  const manual={...workout,id:'manual',quality:'manual' as const}
+  const marks=medalsFor([short,shortTwo,manual,workout]).filter(g=>g.group.startsWith(sport+' ·'))
+  expect(marks.map(g=>g.value)).toEqual([1,1,20])
+  expect(marks.flatMap(g=>g.medals).every(m=>m.minDistanceMetres===1000)).toBe(true)
+})
