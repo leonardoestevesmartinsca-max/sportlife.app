@@ -42,6 +42,22 @@ try{
  assert.equal((await community(viewer,'viewer').readProfile('owner')).age,30)
  await assert.rejects(ownerService.publishProfileCard('',17,''),{code:'permission-denied'})
  await assert.rejects(ownerService.publishProfileCard('',30,'inexistente'),{code:'permission-denied'})
+ const race={id:'race1',title:'Prova no parque',day:'2027-01-01',time:'07:30',city:'Cidade teste',venue:'Parque',description:'Largada na entrada principal.',sports:['Corrida','Caminhada'],lat:-23.5,lon:-46.6,athletes:32,photoCredit:'Organização',registrationUrl:'https://example.org/inscricoes'}
+ const image='data:image/webp;base64,UklGRg=='
+ const regular=community(viewer,'viewer')
+ assert.equal(await regular.canPublishRace(),false)
+ await assert.rejects(regular.createRace(race,image),{code:'permission-denied'})
+ await assert.rejects(setDoc(doc(viewer,'sportlife_event_publishers','viewer'),{enabled:true}),{code:'permission-denied'})
+ await seed('sportlife_event_publishers/owner',{enabled:{booleanValue:true}})
+ assert.equal(await ownerService.canPublishRace(),true)
+ await ownerService.createRace(race,image)
+ assert.equal((await regular.upcomingRaces('2027-01-01'))[0].athletes,32)
+ assert.equal(await regular.racePhoto(race.id),image)
+ await assert.rejects(ownerService.createRace({...race,id:'badGps',lat:91},image),{code:'permission-denied'})
+ const challenge={id:'challenge1',title:'Treine no fim de semana',description:'Faça duas caminhadas.',sport:'Caminhada',start:'2027-01-01',end:'2027-01-03',target:2}
+ await regular.createCommunityChallenge(challenge)
+ assert.equal((await ownerService.communityChallenges('2027-01-01'))[0].title,challenge.title)
+ await assert.rejects(updateDoc(doc(other,'sportlife_community_challenges',challenge.id),{target:50}),{code:'permission-denied'})
  const comment='sportlife_messages/owner_post/comments/first'
  const service=community(viewer,'viewer')
  const message={source:'sportlife_messages',id:'owner_post'}

@@ -1,3 +1,4 @@
+import {LockKeyhole,Globe} from 'lucide-react'
 import {useEffect,useState} from 'react'
 import type {Club} from './model'
 import {useSport} from './store'
@@ -12,8 +13,10 @@ export function ClubCover({club}:{club:Club}){
   return url?<img src={url} alt="Capa do clube"/>:null
 }
 
-export function ClubSettings({club,close}:{club:Club,close:()=>void}){
-  const {community,cloudUid,message}=useSport()
+export function ClubSettings({club,close,remote}:{club:Club,close:()=>void,remote:boolean}){
+  const {community:cloudCommunity,cloudUid,message,confirmChange}=useSport()
+  const community=remote?cloudCommunity:undefined
+  const [closed,setClosed]=useState(!!club.closed)
   const [members,setMembers]=useState<{id:string,admin:boolean}[]>([])
   const [names,setNames]=useState<Record<string,string>>({})
   const [target,setTarget]=useState('')
@@ -36,7 +39,6 @@ export function ClubSettings({club,close}:{club:Club,close:()=>void}){
     setBusy(true);setError('')
     try{await fn();message('Alteração salva.');close()}catch{setError('Não foi possível salvar. Confira a conexão, as permissões e a imagem selecionada.')}finally{setBusy(false)}
   }
-  if(!community)return null
   return <div className="stack"><form className="stack" onSubmit={e=>{
     const f=dataOf(e)
     void act(async()=>{
@@ -53,13 +55,18 @@ export function ClubSettings({club,close}:{club:Club,close:()=>void}){
           banner=new Uint8Array(await blob.arrayBuffer())
         }finally{img.close()}
       }
-      await community.configureClub(club.id,String(f.get('name')).trim(),String(f.get('description')).trim(),f.has('closed'),banner)
+      const name=String(f.get('name')).trim(),description=String(f.get('description')).trim()
+      if(!name||!description)throw Error()
+      if(community)await community.configureClub(club.id,name,description,closed,banner)
+      else await confirmChange(s=>({...s,clubs:s.clubs.map(c=>c.id===club.id?{...c,name,description,closed}:c)}))
     })
   }}><label>Nome<input name="name" required maxLength={70} defaultValue={club.name}/></label><label>Descrição<textarea name="description" required maxLength={280} defaultValue={club.description}/></label>
-  <label><input name="closed" type="checkbox" defaultChecked={club.closed}/> Clube privado</label>
-  <label>Enviar imagem<input type="file" accept={photoAccept} onChange={e=>{const f=e.target.files?.[0];if(!f)return;if(!photoAccept.split(',').includes(f.type)||f.size>8000000){setError('Escolha JPG, PNG ou WebP de até 8 MB.');return}setError('');setFile(f)}}/></label>
+  <fieldset className="club-privacy"><legend>Visibilidade</legend>
+    <div>{[false,true].map(isPrivate=><button type="button" key={String(isPrivate)} aria-pressed={closed===isPrivate} onClick={()=>setClosed(isPrivate)}>{isPrivate?<LockKeyhole size={17}/>:<Globe size={17}/>}<span>{isPrivate?'Privado':'Público'}</span></button>)}</div>
+    <small>{closed?'Novos membros precisam de aprovação.':'Atletas podem entrar sem solicitação.'}</small></fieldset>
+  {community&&<><label>Enviar imagem<input type="file" accept={photoAccept} onChange={e=>{const f=e.target.files?.[0];if(!f)return;if(!photoAccept.split(',').includes(f.type)||f.size>8000000){setError('Escolha JPG, PNG ou WebP de até 8 MB.');return}setError('');setFile(f)}}/></label>
   {preview&&<><img alt="Prévia do recorte" src={preview} style={{width:'100%',aspectRatio:'3/1',objectFit:'cover',objectPosition:crop+'% '+crop+'%'}}/><label>Posição do recorte<input type="range" value={crop} onChange={e=>setCrop(Number(e.target.value))}/></label></>}
-  <button type="button" className="text-button" onClick={()=>setFile(null)}>Remover capa</button><button disabled={busy} className="button primary">Salvar alterações</button></form>
-  <details><summary>Transferir propriedade</summary><Select aria-label="Novo proprietário" value={target} onChange={e=>setTarget(e.target.value)}><option value="">Escolher membro</option>{members.filter(m=>m.id!==cloudUid).map(m=><option key={m.id} value={m.id}>{names[m.id]||'Atleta'}</option>)}</Select><button disabled={!target||busy} onClick={()=>{if(window.confirm('Transferir a propriedade para '+(names[target]||'Atleta')+'?'))void act(()=>community.transferClub(club.id,target))}}>Transferir</button></details>
-  <details><summary>Excluir clube</summary><p>O clube será desativado para todos. Membros, eventos e classificação ficarão indisponíveis. A limpeza definitiva exige uma operação administrativa.</p><label>Digite o nome do clube<input value={confirmName} onChange={e=>setConfirmName(e.target.value)}/></label><button disabled={busy||confirmName!==club.name} onClick={()=>void act(()=>community.retireClub(club.id))}>Confirmar exclusão</button></details>{error&&<p role="alert">{error}</p>}</div>
+  <button type="button" className="text-button" onClick={()=>setFile(null)}>Remover capa</button></>}<button disabled={busy} className="button primary">Salvar alterações</button></form>
+  {community&&<details><summary>Transferir propriedade</summary><Select aria-label="Novo proprietário" value={target} onChange={e=>setTarget(e.target.value)}><option value="">Escolher membro</option>{members.filter(m=>m.id!==cloudUid).map(m=><option key={m.id} value={m.id}>{names[m.id]||'Atleta'}</option>)}</Select><button disabled={!target||busy} onClick={()=>{if(window.confirm('Transferir a propriedade para '+(names[target]||'Atleta')+'?'))void act(()=>community.transferClub(club.id,target))}}>Transferir</button></details>}
+  <section className="club-delete stack compact"><h3>Excluir clube</h3><p>O clube sai da lista e fica indisponível para seus membros.</p><label>Digite o nome do clube<input value={confirmName} onChange={e=>setConfirmName(e.target.value)}/></label><button disabled={busy||confirmName!==club.name} onClick={()=>void act(()=>community?community.retireClub(club.id):confirmChange(s=>({...s,clubs:s.clubs.filter(c=>c.id!==club.id)})))}>Excluir clube</button></section>{error&&<p role="alert">{error}</p>}</div>
 }

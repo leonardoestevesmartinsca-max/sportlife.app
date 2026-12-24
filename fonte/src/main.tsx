@@ -1,3 +1,4 @@
+import {RaceDetail} from './race-events'
 import {lazy, Suspense} from 'react'
 import { ProfileAvatar } from './profile-photo'
 import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -179,6 +180,7 @@ export function App() {
       <Route path="community" element={<CommunityPage/>}/>
       <Route path="clubs" element={<ClubsPage/>}/>
       <Route path="clubs/:id" element={<ClubDetail/>}/>
+      <Route path="events/:eventId" element={<RaceDetail/>}/>
       <Route path="challenges" element={<ChallengesPage/>}/>
       <Route path="profile" element={<ProfilePage/>}/>
       <Route path="profile/:name" element={<ProfilePage/>}/>

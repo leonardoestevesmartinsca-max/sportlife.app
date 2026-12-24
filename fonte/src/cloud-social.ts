@@ -1,3 +1,4 @@
+import type {Race,CommunityChallenge} from './race-model'
 import {Bytes,documentId,getCountFromServer,getDocsFromServer,getDocFromServer,startAfter,type QueryDocumentSnapshot,type FirestoreError,updateDoc,writeBatch,deleteDoc,collection, doc, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore} from '@firebase/firestore'
 import type {Club,ClubEvent,Workout,Post} from './model'
 import type {Published} from './rankings'
@@ -174,6 +175,36 @@ export function community(db:Firestore,uid:string) {
     },
     watchRequests(id:string,update:(users:string[])=>void,fail:Failure) {
       return onSnapshot(collection(clubRef(id),'requests'),s=>update(s.docs.map(d=>d.id)),fail)
+    },
+    async canPublishRace(){
+      return (await getDocFromServer(doc(db,'sportlife_event_publishers',uid))).get('enabled')===true
+    },
+    async upcomingRaces(today:string){
+      const rows=await getDocsFromServer(query(collection(db,'sportlife_races'),where('day','>=',today),orderBy('day'),limit(100)))
+      return rows.docs.map(d=>({...(d.data() as Omit<Race,'id'>),id:d.id}))
+    },
+    async race(id:string){
+      const entry=await getDocFromServer(doc(db,'sportlife_races',id))
+      return entry.exists()?{...(entry.data() as Omit<Race,'id'>),id}:undefined
+    },
+    async racePhoto(id:string){
+      return (await getDocFromServer(doc(db,'sportlife_races',id,'media','cover'))).get('image') as string|undefined
+    },
+    createRace(race:Race,image:string){
+      const {id,...data}=race
+      const ref=doc(db,'sportlife_races',id)
+      const batch=writeBatch(db)
+      batch.set(ref,{...data,author:uid,created:serverTimestamp()})
+      batch.set(doc(ref,'media','cover'),{image})
+      return batch.commit()
+    },
+    async communityChallenges(today:string){
+      const rows=await getDocsFromServer(query(collection(db,'sportlife_community_challenges'),where('end','>=',today),orderBy('end'),limit(50)))
+      return rows.docs.map(d=>({...(d.data() as Omit<CommunityChallenge,'id'>),id:d.id}))
+    },
+    createCommunityChallenge(challenge:CommunityChallenge){
+      const {id,...data}=challenge
+      return setDoc(doc(db,'sportlife_community_challenges',id),{...data,author:uid,created:serverTimestamp()})
     },
     watchEvents(id:string,update:(events:ClubEvent[])=>void,fail:Failure) {
       const ref=id?collection(clubRef(id),'events'):collection(db,'sportlife_general_events')
