@@ -60,12 +60,41 @@ const newRecipes = [
   {"id": "v10", "title": "Vitamina de manga, banana e aveia", "category": "Vitaminas", "duration": "7 min", "icon": "", "portions": 1, "items": [["manga", 95], ["banana", 65], ["aveia", 15], ["leite", 155]], "steps": ["Descasque e corte a manga e a banana. Separe a aveia.", "Leve todos os ingredientes ao liquidificador. Bata por 45 a 60 segundos ou até a mistura ficar cremosa.", "Sirva em um copo, de preferência com os ingredientes já gelados."]},
 ]
 
-export const recipes = [...originalRecipes, ...newRecipes].map(recipe => ({
+/** @type {import('../src/premium').Recipe[]} */
+const secondEdition = [
+  {"id": "vol2-01", "title": "Torrada de abacate com ovo", "category": "Café da manhã", "duration": "16 min", "icon": "", "portions": 1, "items": [["pao", 65], ["abacate", 75], ["ovo", 50]], "steps": ["Cozinhe o ovo por 10 minutos após a água ferver. Resfrie, descasque e fatie.", "Amasse a polpa do abacate e doure o pão. Distribua a polpa e o ovo sobre as torradas."]},
+  {"id": "vol2-02", "title": "Arroz integral com feijão-preto e abóbora", "category": "Pratos principais", "duration": "35 min", "icon": "", "portions": 1, "items": [["integral", 150], ["feijao", 120], ["abobora", 160], ["azeite", 8]], "steps": ["Corte a abóbora em cubos e envolva no azeite. Asse a 210 °C por 25 minutos, até ficar macia.", "Aqueça o arroz e o feijão já cozidos. Monte a tigela com a abóbora assada."]},
+  {"id": "vol2-03", "title": "Salmão assado com batatas", "category": "Pratos principais", "duration": "40 min", "icon": "", "portions": 1, "items": [["salmao", 140], ["batatainglesa", 180], ["azeite", 8]], "steps": ["Corte a batata em gomos, misture no azeite e asse a 210 °C por 25 minutos.", "Junte o salmão em uma parte livre da assadeira por cerca de 12 a 15 minutos. Use um termômetro para confirmar 63 °C no centro do peixe."]},
+  {"id": "vol2-04", "title": "Iogurte com morango e linhaça", "category": "Café da manhã", "duration": "6 min", "icon": "", "portions": 1, "items": [["iogurte", 170], ["morango", 110], ["linhaca", 10]], "steps": ["Lave os morangos, retire as folhas e corte a fruta em cubos.", "Sirva sobre o iogurte e polvilhe a linhaça triturada."]},
+  {"id": "vol2-05", "title": "Sanduíche de ricota com pepino", "category": "Lanches", "duration": "9 min", "icon": "", "portions": 1, "items": [["pao", 65], ["ricota", 70], ["pepino", 60]], "steps": ["Lave o pepino e corte em fatias finas. Amasse a ricota.", "Distribua a ricota e as fatias de pepino entre duas fatias de pão."]},
+  {"id": "vol2-06", "title": "Salada de feijão-branco e tomate", "category": "Pratos principais", "duration": "10 min", "icon": "", "portions": 1, "items": [["branco", 160], ["tomate", 125], ["azeite", 8], ["limao", 10]], "steps": ["Escorra o feijão já cozido e corte o tomate em cubos.", "Misture os dois e tempere com o azeite e o sumo de limão."]},
+  {"id": "vol2-07", "title": "Sopa de ervilha e batata", "category": "Pratos principais", "duration": "26 min", "icon": "", "portions": 1, "items": [["ervilha", 150], ["batatainglesa", 100], ["agua", 230], ["azeite", 5]], "steps": ["Descasque e pique a batata. Cozinhe na água por 12 minutos ou até amaciar.", "Junte as ervilhas e cozinhe por mais 5 minutos. Reserve uma colher dos pedaços, bata o restante com um mixer e sirva com os pedaços e o azeite."]},
+  {"id": "vol2-08", "title": "Maçã assada com aveia e canela", "category": "Lanches", "duration": "30 min", "icon": "", "portions": 1, "items": [["maca", 160], ["aveia", 25], ["canela", 1], ["agua", 25]], "steps": ["Corte a maçã ao meio e retire o miolo. Misture aveia, canela e a água.", "Cubra as metades com a mistura. Asse a 190 °C por 20 a 25 minutos, até a maçã ficar macia."]},
+  {"id": "vol2-09", "title": "Suco de laranja e abacaxi", "category": "Sucos", "duration": "8 min", "icon": "", "portions": 1, "items": [["laranja", 140], ["abacaxi", 120], ["agua", 70]], "steps": ["Descasque a laranja e retire as sementes. Pique o abacaxi sem o miolo duro.", "Bata com a água filtrada gelada e sirva."]},
+  {"id": "vol2-10", "title": "Suco de melão e hortelã", "category": "Sucos", "duration": "7 min", "icon": "", "portions": 1, "items": [["melao", 200], ["hortela", 3], ["agua", 90]], "steps": ["Retire a casca e as sementes do melão. Lave a hortelã.", "Bata tudo com a água filtrada gelada por cerca de 40 segundos. Sirva em seguida."]},
+  {"id": "vol2-11", "title": "Vitamina de framboesa e banana", "category": "Vitaminas", "duration": "7 min", "icon": "", "portions": 1, "items": [["framboesa", 90], ["banana", 75], ["leite", 170]], "steps": ["Lave as framboesas e corte a banana descascada.", "Bata com o leite gelado por 45 segundos, até ficar cremoso."]},
+  {"id": "vol2-12", "title": "Vitamina de maracujá com iogurte", "category": "Vitaminas", "duration": "8 min", "icon": "", "portions": 1, "items": [["maracuja", 50], ["iogurte", 160], ["banana", 60], ["leite", 50]], "steps": ["Reserve uma colher pequena de polpa de maracujá e passe o restante por uma peneira. Descasque e corte a banana.", "Bata a polpa coada com o iogurte, o leite e a banana. Sirva gelada e finalize com a polpa reservada."]},
+]
+
+export const recipes = [...originalRecipes, ...newRecipes, ...secondEdition].map(recipe => ({
   ...recipe, image: `recipes/${recipe.id}.webp`, thumbnail: `recipes/${recipe.id}-320.webp`,
 }))
 
 export const foods = {
   ...originalFoods,
+  integral: {label: "Arroz integral cozido"},
+  feijao: {label: "Feijão-preto cozido"},
+  abobora: {label: "Abóbora sem casca"},
+  salmao: {label: "Filé de salmão"},
+  batatainglesa: {label: "Batata inglesa"},
+  linhaca: {label: "Linhaça moída"},
+  ricota: {label: "Ricota"},
+  branco: {label: "Feijão-branco cozido"},
+  ervilha: {label: "Ervilha congelada"},
+  melao: {label: "Melão sem casca e sementes"},
+  framboesa: {label: "Framboesa"},
+  maracuja: {label: "Polpa de maracujá"},
+
   pao: {label: "Pão integral"},
   agua: {label: "Água filtrada"},
   cenoura: {label: "Cenoura crua"},

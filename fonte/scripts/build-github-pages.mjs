@@ -16,7 +16,7 @@ const manifest = JSON.parse(await readFile(outDir + '/manifest.webmanifest', 'ut
 Object.assign(manifest, {id:base, start_url:base, scope:base})
 for (const icon of manifest.icons) icon.src = base + icon.src.substring(1)
 await writeFile(outDir + '/manifest.webmanifest', JSON.stringify(manifest))
-const files = ['index.html', 'manifest.webmanifest', ...(await readdir(outDir + '/assets')).sort().map(name => 'assets/' + name)]
+const files = ['index.html', 'manifest.webmanifest', ...(await readdir(outDir + '/assets',{withFileTypes:true})).filter(entry=>entry.isFile()).map(entry=>entry.name).sort().map(name => 'assets/' + name)]
 const template = await readFile('scripts/github-pages-worker.js', 'utf8')
 const hash = createHash('sha256').update(template)
 for (const file of files) hash.update(await readFile(outDir + '/' + file))

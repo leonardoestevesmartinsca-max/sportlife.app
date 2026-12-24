@@ -943,3 +943,8 @@ section.athlete-medal-summary {cursor:default}
 .race-form-sports>label{display:flex;gap:.4rem;align-items:center;min-height:44px}
 .race-form-sports input{width:auto}
 .race-description{white-space:pre-wrap}
+
+.recipe-filter{display:grid;grid-template-columns:1.25rem minmax(0,1fr);align-items:center;align-self:center;min-width:0}
+.recipe-filter>.select-wrap{width:100%;min-width:0}
+.recipe-filter select{max-width:100%}
+.exercise-demo{display:block;width:100%;height:auto;aspect-ratio:16/9;background:hsl(var(--background));border:1px solid hsl(var(--border));border-radius:.75rem}

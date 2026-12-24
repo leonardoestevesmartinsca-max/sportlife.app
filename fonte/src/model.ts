@@ -91,4 +91,14 @@ export const routines = [
     {name: 'Panturrilha com apoio', area: 'Panturrilhas', seconds: 30, instruction: 'Use uma parede como apoio e mantenha o calcanhar de trás no chão. Alterne os lados.'},
     {name: 'Alongamento de coxa', area: 'Quadríceps', seconds: 30, instruction: 'Com apoio, leve um pé em direção ao quadril. Alterne os lados com suavidade.'},
   ]},
+  {id:'st3',name:'Mobilidade de braços e tronco',description:'Movimentos leves de ombros, tronco e punhos.',exercises:[
+    {name:'Abrir e fechar os braços',area:'Ombros',seconds:25,instruction:'Abra os braços até uma altura confortável, sem forçar o ombro. Feche devagar à frente.'},
+    {name:'Inclinação lateral suave',area:'Tronco',seconds:25,instruction:'Em pé, deixe as mãos junto às coxas. Incline levemente o tronco para um lado, volte ao centro e alterne.'},
+    {name:'Flexão e extensão dos punhos',area:'Punhos',seconds:20,instruction:'Mantenha os antebraços parados. Incline as mãos suavemente para cima e para baixo, sem puxar os dedos.'},
+  ]},
+  {id:'st4',name:'Aquecimento leve de pernas',description:'Exercícios sem saltos para aquecer pernas e tornozelos.',exercises:[
+    {name:'Elevação bilateral de calcanhares',area:'Panturrilhas',seconds:25,instruction:'Com apoio estável, eleve os calcanhares devagar e desça com controle.'},
+    {name:'Passo lateral e retorno',area:'Quadris',seconds:25,instruction:'Dê um passo curto para o lado, aproxime o outro pé e retorne. Alterne os lados em ritmo confortável.'},
+    {name:'Toque de calcanhar à frente',area:'Pernas',seconds:25,instruction:'Toque levemente o chão com um calcanhar à frente e recolha o pé. Alterne sem inclinar o tronco.'},
+  ]},
 ]

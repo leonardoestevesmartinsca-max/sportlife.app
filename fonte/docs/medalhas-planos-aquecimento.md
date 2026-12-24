@@ -17,3 +17,7 @@ O componente ExerciseVideo oferece loop silenciado, controle nativo, movimento r
 ## Publicação e reversão
 
 A parte liberada pode ser publicada sem novas regras ou índices. Antes de mover rascunhos para o catálogo público, registrar revisor habilitado, realizar homologação e conferir os ativos originais. Para reverter o frontend, use um commit de reversão e aguarde o build do Pages e a substituição do service worker. O Firestore permanece intacto.
+
+## Demonstrações de mobilidade
+
+As quatro rotinas públicas têm 11 demonstrações MP4 originais com figura feminina sem rosto, em loop silencioso, com controles nativos e respeito a movimento reduzido. Incluem seis movimentos em duas rotinas novas. São ilustrações de movimentos leves com instruções textuais, sem avaliação individual ou homologação de um profissional externo. O roteiro editável é scripts/render-exercise-demos.py, que usa Pillow e FFmpeg somente para regenerar os arquivos. O app carrega o vídeo da sessão aberta e o service worker não baixa a biblioteca durante a instalação. Os planos inéditos continuam em homologação.
