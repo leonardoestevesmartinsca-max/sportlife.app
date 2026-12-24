@@ -12,7 +12,7 @@ import { day, initialState, km, number, shortDate, uid, workoutDay, type Goal, t
 import { useSport } from './store'
 import { dataOf, Empty, Heading, Modal, ProfileWeightField, Select, SportIcon } from './ui'
 
-function statsFor(goal: Goal, workouts: Workout[], zone: string) {
+export function statsFor(goal: Goal, workouts: Workout[], zone: string) {
   const tracksDistance = sportTracksDistance(goal.sport)
   const eligible = workouts.filter(w => {
     const date = workoutDay(w.date, zone)
@@ -27,20 +27,25 @@ function statsFor(goal: Goal, workouts: Workout[], zone: string) {
   ].filter(x => x.target > 0)}
 }
 
+export function goalStatus(goal:Goal,criteria:ReturnType<typeof statsFor>['criteria'],today:string){
+  return goal.canceled?'Cancelada':today<goal.start?'Programada':criteria.length&&criteria.every(c=>c.value>=c.target)?'Concluída':today>goal.end?'Expirada':'Ativa'
+}
+
 export function GoalsPage() {
   const {state, change, today, message} = useSport()
   const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
+  const [editing,setEditing]=useState<Goal>()
   const [goalSport, setGoalSport] = useState<Sport>('Corrida')
   function save(e: FormEvent<HTMLFormElement>) {
     const values = dataOf(e)
-    const goal: Goal = {id: uid(), title: String(values.get('title')).trim(), sport: String(values.get('sport')) as Sport, start: String(values.get('start')), end: String(values.get('end')), km: Number(values.get('km')), count: Number(values.get('count')), minutes: Number(values.get('minutes'))}
+    const goal: Goal = {id: editing?.id||uid(), title: String(values.get('title')).trim(), sport: String(values.get('sport')) as Sport, start: String(values.get('start')), end: String(values.get('end')), km: Number(values.get('km')), count: Number(values.get('count')), minutes: Number(values.get('minutes'))}
     if (!goal.title || goal.start > goal.end || !(goal.km || goal.count || goal.minutes)) {setError('Preencha um título, um período válido e ao menos um critério positivo.'); return}
-    change(s => ({...s, goals: [goal, ...s.goals]}))
+    change(s => ({...s, goals: editing?s.goals.map(g=>g.id===goal.id?goal:g):[goal,...s.goals]}))
     setOpen(false)
-    message('Meta criada.')
+    message(editing?'Meta atualizada.':'Meta criada.')
   }
-  return <><Heading title="Metas e conquistas" subtitle="Acompanhe suas metas de distância, tempo e frequência." action={<div className="actions"><Link className="button secondary" to="/medals"><Award size={18}/>Medalhas</Link><button className="button primary" onClick={() => {setError(''); setGoalSport('Corrida'); setOpen(true)}}><Plus size={18}/>Nova meta</button></div>}/>
+  return <><Heading title="Metas e conquistas" subtitle="Acompanhe suas metas de distância, tempo e frequência." action={<div className="actions"><Link className="button secondary" to="/medals"><Award size={18}/>Medalhas</Link><button className="button primary" onClick={() => {setError(''); setEditing(undefined); setGoalSport('Corrida'); setOpen(true)}}><Plus size={18}/>Nova meta</button></div>}/>
     <form className="panel roomy stack compact" onSubmit={e=>{
       const count=Number(dataOf(e).get('weekly'))
       if(Number.isInteger(count)&&count>0&&count<=100){change(s=>({...s,settings:{...s.settings,weeklySessions:count}}));message('Meta semanal salva.')}
@@ -49,13 +54,13 @@ export function GoalsPage() {
     {!state.goals.length && <Empty icon={Target} title="Você ainda não tem metas" detail="Crie uma meta por esporte, período e distância, frequência ou tempo ativo."/>}
     <div className="card-grid">{state.goals.map(goal => {
       const {eligible, criteria} = statsFor(goal, state.workouts, state.settings.zone)
-      const status = goal.canceled ? 'Cancelada' : criteria.every(c => c.value >= c.target) ? 'Concluída' : today > goal.end ? 'Expirada' : today < goal.start ? 'Programada' : 'Ativa'
+      const status=goalStatus(goal,criteria,today)
       return <article className="panel roomy" key={goal.id}><div className="panel-heading"><SportIcon sport={goal.sport}/><span className="badge">{status}</span></div><h2>{goal.title}</h2><p className="muted">{shortDate(goal.start)} a {shortDate(goal.end)}</p>
         {criteria.map(c => <div className="goal-progress" key={c.label}><div className="line-row"><span>{c.label}</span><strong>{number(c.value, c.label === 'Distância' ? 1 : 0)} / {number(c.target)} {c.unit}</strong></div><div className="progress" role="progressbar" aria-label={c.label} aria-valuenow={Math.round(Math.min(100, c.value / c.target * 100))}><span style={{width: `${Math.min(100,c.value/c.target*100)}%`}}/></div></div>)}
-        <details><summary>{eligible.length} treinos contribuíram</summary>{eligible.length > 0 && <WorkoutRows rows={eligible}/>}</details>{status === 'Ativa' && <button className="text-button" onClick={() => change(s => ({...s, goals: s.goals.map(g => g.id === goal.id ? {...g, canceled: true} : g)}))}>Cancelar meta</button>}
+        <details><summary>{eligible.length} treinos contribuíram</summary>{eligible.length > 0 && <WorkoutRows rows={eligible}/>}</details>{(status==='Ativa'||status==='Programada')&&<div className="actions"><button className="text-button" onClick={()=>{setEditing(goal);setGoalSport(goal.sport);setError('');setOpen(true)}}>Editar meta</button><button className="text-button" onClick={()=>{if(window.confirm('Cancelar esta meta?'))change(s=>({...s,goals:s.goals.map(g=>g.id===goal.id?{...g,canceled:true}:g)}))}}>Cancelar meta</button></div>}
       </article>
     })}</div>
-    {open && <Modal title="Nova meta esportiva" close={() => setOpen(false)}><form className="stack" onSubmit={save}><label>Título<input name="title" required maxLength={80} placeholder="Ex. Correr 30 km no mês"/></label><label>Modalidade<Select name="sport" value={goalSport} onChange={event=>setGoalSport(event.target.value as Sport)}>{sports.map(s => <option key={s}>{s}</option>)}</Select></label><div className="form-grid"><label>Início<input type="date" name="start" defaultValue={today} required/></label><label>Fim<input type="date" name="end" defaultValue={day(30, state.settings.zone)} required/></label></div><div className="form-grid three">{sportTracksDistance(goalSport) && <label>Distância (km)<input name="km" type="number" min="0" step=".1"/></label>}<label>Treinos<input name="count" type="number" min="0" step="1"/></label><label>Tempo (min)<input name="minutes" type="number" min="0" step="1"/></label></div>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions"><button className="button secondary" type="button" onClick={() => setOpen(false)}>Cancelar</button><button className="button primary">Criar meta</button></div></form></Modal>}
+    {open && <Modal title={editing?"Editar meta esportiva":"Nova meta esportiva"} close={() => setOpen(false)}><form className="stack" onSubmit={save}><label>Título<input name="title" required maxLength={80} defaultValue={editing?.title} placeholder="Ex. Correr 30 km no mês"/></label><label>Modalidade<Select name="sport" value={goalSport} onChange={event=>setGoalSport(event.target.value as Sport)}>{sports.map(s => <option key={s}>{s}</option>)}</Select></label><div className="form-grid"><label>Início<input type="date" name="start" defaultValue={editing?.start||today} required/></label><label>Fim<input type="date" name="end" defaultValue={editing?.end||day(30, state.settings.zone)} required/></label></div><div className="form-grid three">{sportTracksDistance(goalSport) && <label>Distância (km)<input name="km" defaultValue={editing?.km} type="number" min="0" step=".1"/></label>}<label>Treinos<input name="count" defaultValue={editing?.count} type="number" min="0" step="1"/></label><label>Tempo (min)<input name="minutes" defaultValue={editing?.minutes} type="number" min="0" step="1"/></label></div>{error && <p className="info danger" role="alert">{error}</p>}<div className="actions"><button className="button secondary" type="button" onClick={() => setOpen(false)}>Cancelar</button><button className="button primary">{editing?'Salvar meta':'Criar meta'}</button></div></form></Modal>}
   </>
 }
 

@@ -26,6 +26,13 @@ try{
  assert.equal((await ownerService.feedPage('sportlife_messages','owner')).rows.filter(r=>r.id==='owner_retry1').length,1)
  await ownerService.deleteMessage('owner_retry1')
  await assert.rejects(ownerService.post({...demoPost,id:'foto',image:'data:image/webp;base64,'+'A'.repeat(266667)}),{code:'permission-denied'})
+ const privateEntry='sportlife_private_v1/owner/entries/'
+ for(const key of ['workouts_teste_00000','goals_teste_00000']){
+   await setDoc(doc(owner,privateEntry+key),{content:'{}'})
+   await assert.rejects(getDocFromServer(doc(viewer,privateEntry+key)),{code:'permission-denied'})
+   await assert.rejects(setDoc(doc(viewer,privateEntry+key),{content:'{}'}),{code:'permission-denied'})
+ }
+ await assert.rejects(setDoc(doc(viewer,'sportlife_profile_birthdays','owner'),{date:'2000-01-01'}),{code:'permission-denied'})
  await ownerService.setBirthday('1995-05-15')
  assert.equal(await ownerService.birthday(),'1995-05-15')
  await assert.rejects(community(viewer,'viewer').setBirthday('dados extras'),{code:'permission-denied'})
