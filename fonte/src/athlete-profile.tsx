@@ -1,6 +1,8 @@
+import {AthleteProgress} from './athlete-progress'
+import {ageOn} from './athlete-progress-data'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
-import {ArrowLeft,Award,Camera,ChevronRight,Crown,LogOut,Pencil,Save,Settings,Trophy,X} from 'lucide-react'
-import {Link,useNavigate,useParams} from 'react-router-dom'
+import {ArrowLeft,ChartNoAxesColumn,Award,Camera,ChevronRight,Crown,LogOut,Pencil,Save,Settings,Trophy,X} from 'lucide-react'
+import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom'
 import {medalsFor} from './athlete'
 import {ProfileAvatar} from './profile-photo'
 import {compressedPhoto,photoAccept} from './image-upload'
@@ -11,10 +13,6 @@ import {useSport} from './store'
 import {dataOf,Empty,Modal,Select,SportIcon} from './ui'
 import {UserRound} from 'lucide-react'
 
-function ageOn(birth:string,today:string){
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(birth)||birth>today)return undefined
-  return Number(today.slice(0,4))-Number(birth.slice(0,4))-Number(today.slice(5)<birth.slice(5))
-}
 const duration=(s:number)=>Math.floor(s/60)+'m '+String(Math.floor(s%60)).padStart(2,'0')+'s'
 const completed=(w:Workout)=>w.savedAt||w.date
 
@@ -79,7 +77,9 @@ function OwnProfile(){
   const [working,setWorking]=useState(false)
   const [error,setError]=useState('')
   const [counts,setCounts]=useState<{followers:number;following:number;partial:boolean}>()
-  const [city,setCity]=useState('')
+  const {country,uf}=settings.region||{}
+  const countryName=country&&/^[A-Z]{2}$/.test(country)?new Intl.DisplayNames('pt-BR',{type:'region',fallback:'none'}).of(country):undefined
+  const region=[uf,countryName].filter(Boolean).join(' · ')
   const input=useRef<HTMLInputElement>(null)
   const swipe=useRef<number>()
   const pull=useRef<number>()
@@ -91,13 +91,6 @@ function OwnProfile(){
     }
     return ()=>{active=false}
   },[community,reload])
-  useEffect(()=>{
-    const {cityId,uf}=settings.region||{}
-    if(!cityId||!uf){setCity('');return}
-    let active=true
-    void fetch(new URL('municipios.json',document.baseURI)).then(r=>r.json()).then((rows:Record<string,[string,string]>)=>{if(active)setCity(rows[cityId]?.[0]||'')}).catch(()=>{})
-    return ()=>{active=false}
-  },[settings.region?.cityId,settings.region?.uf])
   const age=ageOn(birth,today)
   const groups=medalsFor(state.workouts)
   const achieved=groups.flatMap(g=>g.levels.filter(n=>n<=g.value).map(n=>({key:g.group+n,label:g.group.split(' · ')[0]+' · '+n+' '+g.unit})))
@@ -131,7 +124,7 @@ function OwnProfile(){
       <div className="athlete-profile-intro">
         <div className="panel-heading"><ProfileAvatar initials={settings.name.charAt(0).toUpperCase()} large/><button className="button secondary" onClick={()=>{setError('');setBirthDraft(birth)}}><Pencil size={16}/>Editar</button></div>
         <h1><span className="sr-only">Meu perfil · </span>{settings.name}</h1>
-        <p className="muted">{[city,accountEmail].filter(Boolean).join(' · ')}</p>
+        {region&&<p className="muted">{region}</p>}{accountEmail&&<p className="muted">{accountEmail}</p>}
         <p className="badge">{pagesOpenTesting?'Acesso de teste':premium?'Premium':settings.private?'Perfil privado':'Perfil público'}</p>
       </div>
     </header>
@@ -143,7 +136,8 @@ function OwnProfile(){
       </form>}
     </section>
     <div className="athlete-numbers">{[['Treinos',state.workouts.length],['Seguidores',counts?.followers??'—'],['Seguindo',counts?(counts.partial?'≥':'')+counts.following:community?'—':state.following.length]].map(([title,value])=><div className="panel" key={title}><strong>{value}</strong><small>{title}</small></div>)}</div>
-    <section className="panel roomy stack"><h2>Dados físicos</h2><div className="athlete-numbers">{[['Peso (kg)',settings.profileWeightKg??'—'],['Altura (m)',settings.height_cm?(settings.height_cm/100).toLocaleString('pt-BR',{minimumFractionDigits:2}):'—'],['Idade',age??'—']].map(([title,value])=><div key={title}><strong>{value}</strong><small>{title}</small></div>)}</div><small>Data de nascimento: {birth?birth.split('-').reverse().join('/'):'—'} · visível só para você</small></section>
+    <Link className="button primary" to="/profile?view=progress"><ChartNoAxesColumn size={18}/>Ver meu progresso</Link>
+    <section className="panel roomy stack"><h2>Dados físicos</h2><div className="athlete-numbers">{[['Peso (kg)',settings.profileWeightKg??'—'],['Altura (m)',settings.height_cm?(settings.height_cm/100).toLocaleString('pt-BR',{minimumFractionDigits:2}):'—'],['Idade',age===undefined?'—':age+' anos']].map(([title,value])=><div key={title}><strong>{value}</strong><small>{title}</small></div>)}</div>{!birth&&<small>Use Editar para adicionar sua data de nascimento.</small>}</section>
     <button className="panel roomy athlete-medal-summary" onClick={()=>setBoard(true)}><span><Trophy size={20}/> <strong>Medalhas · {achieved.length}/{total}</strong><small>Ver todas <ChevronRight size={14}/></small></span>
       {achieved.length?<span className="athlete-earned">{achieved.slice(0,5).map(m=><span key={m.key}><Award size={20}/>{m.label}</span>)}</span>:<span>Nenhuma medalha ainda. Treine para conquistar a primeira!</span>}
     </button>
@@ -181,5 +175,7 @@ function OwnProfile(){
 export function ProfilePage(){
   const {name}=useParams()
   const {cloudUid}=useSport()
-  return name&&name!==cloudUid?<OtherProfile key={name} id={name}/>:<OwnProfile/>
+  const [params]=useSearchParams()
+  if(name&&name!==cloudUid)return <OtherProfile key={name} id={name}/>
+  return params.get('view')==='progress'?<AthleteProgress/>:<OwnProfile/>
 }

@@ -9,7 +9,8 @@ import {collection, doc, initializeFirestore, onSnapshot, setDoc, writeBatch, pe
 import {Link, Navigate, useLocation} from 'react-router-dom'
 import {Brand} from './brand'
 import {ProfileFields, profileValues} from './auth'
-import {initialState, type State} from './model'
+import {ageOn} from './athlete-progress-data'
+import {day, initialState, type State} from './model'
 import {SportProvider} from './store'
 import config from './firebase-web.json'
 
@@ -23,6 +24,16 @@ const db = initializeFirestore(app, {
 
 function Card({children}:{children:ReactNode}) {
   return <main className="auth-layout"><Brand/><section className="panel roomy stack">{children}</section></main>
+}
+
+function pendingBirthday(uid:string,date?:string|null){
+  const key='sportlife-registration-date-'+uid
+  try{
+    if(date===null)sessionStorage.removeItem(key)
+    else if(date!==undefined)sessionStorage.setItem(key,date)
+    else return sessionStorage.getItem(key)||''
+  }catch{}
+  return ''
 }
 
 function Login({user}:{user:User|null}) {
@@ -48,7 +59,10 @@ function Login({user}:{user:User|null}) {
     const password=String(data.get('password'))
     void run(async()=>{
       if(mode==='register'){
+        const birth=String(data.get('birth')||'')
+        if(ageOn(birth,day())===undefined){setNotice('Informe uma data de nascimento válida.');return}
         const result=await createUserWithEmailAndPassword(auth,email,password)
+        pendingBirthday(result.user.uid,birth)
         await sendEmailVerification(result.user)
       } else if(mode==='reset'){
         await sendPasswordResetEmail(auth,email)
@@ -65,11 +79,12 @@ function Login({user}:{user:User|null}) {
       location.reload()
     })}>Já confirmei</button>
     <button className="button secondary" disabled={busy} onClick={()=>run(async()=>{await sendEmailVerification(user);setNotice('Link enviado.')})}>Reenviar link</button>
-    <button className="text-button" onClick={()=>signOut(auth)}>Sair</button><p role="status">{notice}</p></Card>
+    <button className="text-button" onClick={()=>{pendingBirthday(user.uid,null);void signOut(auth)}}>Sair</button><p role="status">{notice}</p></Card>
   return <Card><h1>{title}</h1><form className="auth-form stack" onSubmit={submit}>
     <label>E-mail<input type="email" name="email" autoComplete="email" required/></label>
     {mode!=='reset' && <label>Senha<input name="password" type="password" required minLength={mode==='register'?15:1} autoComplete={mode==='login'?'current-password':'new-password'}/>
       {mode==='register' && <small>Use pelo menos 15 caracteres.</small>}</label>}
+    {mode==='register'&&<label>Data de nascimento<input required name="birth" type="date" max={day()}/></label>}
     <button className="button primary" disabled={busy}>{busy?'Aguarde…':title}</button></form>
     {notice && <p role="status">{notice}</p>}
     {mode==='login' ? <><button className="button secondary" onClick={()=>{setMode('register');setNotice('')}}>Criar conta</button>
@@ -116,6 +131,8 @@ function decode(values:Map<string,string>) {
 }
 
 function PrivateData({user,children}:{user:User;children:ReactNode}) {
+  const [registering,setRegistering]=useState(false)
+  const [registrationError,setRegistrationError]=useState('')
   const {pathname}=useLocation()
   const social=useMemo(()=>community(db,user.uid),[user.uid])
   const [state,setState]=useState<State>()
@@ -139,6 +156,8 @@ function PrivateData({user,children}:{user:User;children:ReactNode}) {
       setOffline(snapshot.metadata.fromCache)
       setPending(snapshot.metadata.hasPendingWrites)
       if(snapshot.metadata.fromCache && !values.has('settings_value_00000')) return
+      const unconfirmedProfile=snapshot.docs.some(d=>d.id.startsWith('settings_value_')&&d.metadata.hasPendingWrites)
+      if(unconfirmedProfile){setState(current=>current?.settings.registered?decode(values):current);return}
       try {setState(decode(values))} catch {setProblem(true)}
     },()=>setProblem(true))
   },[user.uid])
@@ -158,10 +177,11 @@ function PrivateData({user,children}:{user:User;children:ReactNode}) {
     if(ready&&state)void setDoc(directory,directoryData(state))
       .then(()=>{void updateFeedAuthor(state).catch(()=>{})}).catch(()=>setProblem(true))
   },[user.uid,ready])
-  function save(before:State,after:State,workoutId?:string,confirm=false){
+  function save(before:State,after:State,workoutId?:string,confirm=false,birth?:string){
     const prior=entries(before)
     const next=entries(after)
     const batch=writeBatch(db)
+    if(birth)batch.set(doc(db,'sportlife_profile_birthdays',user.uid),{date:birth})
     const profileChanged=after.settings.name!==before.settings.name||after.settings.private!==before.settings.private
     if(profileChanged||after.blocked!==before.blocked||after.settings.region!==before.settings.region)
       batch.set(directory,directoryData(after))
@@ -177,16 +197,19 @@ function PrivateData({user,children}:{user:User;children:ReactNode}) {
     if(workoutId||confirm) return result
     void result.catch(()=>setProblem(true))
   }
-  const exit=<button className="button secondary" onClick={()=>signOut(auth)}>Sair da conta</button>
+  const exit=<button className="button secondary" onClick={()=>{pendingBirthday(user.uid,null);void signOut(auth)}}>Sair da conta</button>
   if(problem) return <Card><h1>Falha na sincronização</h1><p>Confira sua conexão e tente novamente. A última alteração pode não ter sido salva.</p><button className="button primary" onClick={()=>location.reload()}>Recarregar</button>{exit}</Card>
   if(!state) return <Card><p role="status">{offline?'Aguardando conexão com o Firebase…':'Carregando seus dados…'}</p>{exit}</Card>
-  if(!state.settings.registered) return <Card><h1>Complete seu perfil</h1><form className="stack" onSubmit={e=>{
+  if(!state.settings.registered||registering) return <Card><h1>Complete seu perfil</h1><form className="stack" onSubmit={e=>{
     e.preventDefault()
     const data=new FormData(e.currentTarget)
     const details={...profileValues(data),favoriteSport:favorite(data.get('favoriteSport'))}
-    if(!details.name) return
-    save(state,{...state,settings:{...state.settings,...details,registered:true,profileWeightKg:details.weight_kg}})
-  }}><ProfileFields required/><FavoriteSport/><button className="button primary" disabled={pending}>Salvar perfil</button></form>{exit}</Card>
+    const birth=String(data.get('birth')||'')
+    if(!details.name||registering)return
+    if(ageOn(birth,day(0,state.settings.zone))===undefined){setRegistrationError('Informe uma data de nascimento válida.');return}
+    setRegistering(true);setRegistrationError('')
+    void save(state,{...state,settings:{...state.settings,...details,registered:true,profileWeightKg:details.weight_kg}},undefined,true,birth)?.then(()=>pendingBirthday(user.uid,null)).catch(()=>setRegistrationError('Não foi possível salvar o perfil. Confira a conexão e tente novamente.')).finally(()=>setRegistering(false))
+  }}><ProfileFields required/><FavoriteSport/><label>Data de nascimento<input name="birth" type="date" required max={day(0,state.settings.zone)} defaultValue={pendingBirthday(user.uid)}/></label>{registrationError&&<p role="alert">{registrationError}</p>}<button className="button primary" disabled={pending||registering}>{registering?"Salvando…":"Salvar perfil"}</button></form>{exit}</Card>
   if(pathname==='/account') return <Card><h1>Minha conta</h1><p>{user.email}</p><Link className="button primary" to="/settings">Editar perfil</Link><Link className="button secondary" to="/">Início</Link>{exit}</Card>
   if(pathname.startsWith('/account/') || ['/login','/register','/reset-password','/verify-email','/onboarding','/delete-account','/api/staff-panel/view'].includes(pathname)) return <Navigate to="/" replace/>
   return <SportProvider cloud={{uid:user.uid,state,save,community:social,email:user.email||undefined,signOut:()=>signOut(auth)}}>
