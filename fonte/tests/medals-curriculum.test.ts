@@ -47,3 +47,15 @@ it.each(['Corrida','Caminhada'] as const)('exige GPS verificado e pelo menos 1 k
   expect(marks.map(g=>g.value)).toEqual([1,1,20])
   expect(marks.flatMap(g=>g.medals).every(m=>m.minDistanceMetres===1000)).toBe(true)
 })
+
+it('cada exercício das rotinas publicadas tem um MP4 feminino estático',async()=>{
+  const {existsSync}=await import('node:fs')
+  const {routines}=await import('../src/model')
+  const {exerciseClips}=await import('../src/exercise-library')
+  expect(routines.flatMap(r=>r.exercises)).toHaveLength(11)
+  for(const routine of routines)for(let i=0;i<routine.exercises.length;i++){
+    const path=exerciseClips[routine.id+'-'+(i+1)]?.feminine
+    expect(path).toBeTruthy()
+    expect(existsSync('public/'+path)).toBe(true)
+  }
+})

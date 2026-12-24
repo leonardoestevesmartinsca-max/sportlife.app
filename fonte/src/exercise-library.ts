@@ -18,4 +18,9 @@ const moves=[
 export const exerciseDrafts:ExerciseDraft[]=moves.map(([id,name,area,objective,instruction,mistake,adaptation,avoid,reps])=>({id,name,area,objective,instruction,mistake,adaptation,avoid,reps,level:'Leve'}))
 
 // Populate only with validated original renders. Missing variants never request nonexistent files.
-export const exerciseClips:Record<string,Partial<Record<AvatarVariant,string>>>={}
+export const exerciseClips:Record<string,Partial<Record<AvatarVariant,string>>>=Object.fromEntries(
+  [3,2,3,3].flatMap((count,group)=>Array.from({length:count},(_,index)=>{
+    const id='st'+(group+1)+'-'+(index+1)
+    return [id,{feminine:'assets/exercises/'+id+'-feminine.mp4'}]
+  })),
+)
