@@ -28,14 +28,17 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: fonte/package-lock.json
       - name: Install dependencies
         run: npm ci
+        working-directory: fonte
       - name: Build installed PWA
         run: npm run build:pages
+        working-directory: fonte
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: pages-dist
+          path: fonte/pages-dist
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
