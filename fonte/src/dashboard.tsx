@@ -115,7 +115,7 @@ export function Dashboard() {
     </div>
     <section className="weekly">
       <div className="section-title"><h2>Esta semana</h2><span>Últimos 7 dias</span></div>
-      <div className="stat-grid">{stats.map(({label, value, unit, icon: Icon, color}) => <article key={label} className="panel light-panel stat"><span className={`icon-tile ${color}`}><Icon size={19}/></span><div><p>{label}</p><div><strong>{value}</strong>{unit && <small>{unit}</small>}</div>{label==='Sequência'&&<small>Dias seguidos com pelo menos um treino.</small>}</div></article>)}</div>
+      <div className="stat-grid">{stats.map(({label, value, unit, icon: Icon, color}) => <article key={label} className="panel light-panel stat"><span className={`icon-tile ${color}`}><Icon size={19}/></span><div><p>{label}</p><div><strong>{value}</strong>{unit && <small>{unit}</small>}</div></div></article>)}</div>
     </section>
     <div className="dashboard-lower">
       <section className="panel chart-panel"><div className="panel-heading"><div><h2>Distância percorrida</h2><p>Quilômetros por dia</p></div><Select aria-label="Período da distância" value={period} onChange={e => setPeriod(e.target.value)}><option value="7">7 dias</option><option value="14">14 dias</option></Select></div><WeeklyChart zone={zone} end={today} length={Number(period)} rows={state.workouts}/></section>
